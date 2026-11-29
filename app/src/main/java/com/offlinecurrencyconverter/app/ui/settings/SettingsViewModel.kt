@@ -155,10 +155,11 @@ class SettingsViewModel @Inject constructor(
         check(historyOk) { "Daily history unavailable. Saved history is still available." }
     }
 
-    fun syncNow(quotes: PairQuotes? = null) {
+    fun syncNow(quotes: PairQuotes? = null, statusStore: PairQuotes? = null) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, syncError = null, syncSuccess = false)
             val result = if (quotes != null) syncSelected(quotes, false) else syncExchangeRatesUseCase.forceSync()
+            if (quotes == null) statusStore?.markFrankResult(result.isSuccess)
             if (quotes == null && result.isSuccess) {
                 syncHistoricalRatesUseCase().onFailure {
                     Log.w(TAG, "Historical sync failed after latest rates sync: ${it.message}")

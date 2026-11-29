@@ -120,7 +120,7 @@ fun SettingsScreen(
                     syncInterval = uiState.syncInterval,
                     onSyncIntervalChange = viewModel::onSyncIntervalChange,
                     isSyncing = uiState.isSyncing,
-                    onSyncNow = { viewModel.syncNow(if (twelve) quotes else null) },
+                    onSyncNow = { viewModel.syncNow(if (twelve) quotes else null, quotes) },
                     quotes = quotes, twelve = twelve, onSelect = {
                         quotes.selectTwelve(it)
                         twelve = quotes.usesTwelve()
