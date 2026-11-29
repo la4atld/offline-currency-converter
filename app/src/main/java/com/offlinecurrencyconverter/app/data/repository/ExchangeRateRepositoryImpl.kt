@@ -99,6 +99,7 @@ class ExchangeRateRepositoryImpl @Inject constructor(
                 targetCurrency = targetCurrency,
                 rate = crossRate,
                 lastUpdated = latestUpdate,
+                rateDate = listOfNotNull(eurToBase.rateDate, eurToTarget.rateDate).distinct().sorted().joinToString(" / ").ifEmpty { null },
                 isOfflineAvailable = eurToBase.isOfflineAvailable && eurToTarget.isOfflineAvailable
             )
         }
@@ -108,6 +109,7 @@ class ExchangeRateRepositoryImpl @Inject constructor(
                 baseCurrency = baseCurrency,
                 targetCurrency = targetCurrency,
                 rate = eurToTarget.rate,
+                rateDate = eurToTarget.rateDate,
                 lastUpdated = eurToTarget.lastUpdated,
                 isOfflineAvailable = eurToTarget.isOfflineAvailable
             )
@@ -120,6 +122,7 @@ class ExchangeRateRepositoryImpl @Inject constructor(
                 baseCurrency = baseCurrency,
                 targetCurrency = targetCurrency,
                 rate = inverseRate,
+                rateDate = eurToBase.rateDate,
                 lastUpdated = eurToBase.lastUpdated,
                 isOfflineAvailable = eurToBase.isOfflineAvailable
             )
@@ -199,6 +202,7 @@ class ExchangeRateRepositoryImpl @Inject constructor(
                         baseCurrency = item.base,
                         targetCurrency = item.quote,
                         rate = item.rate,
+                        rateDate = item.date,
                         lastUpdated = currentTime,
                         isOfflineAvailable = true
                     )
@@ -307,6 +311,7 @@ class ExchangeRateRepositoryImpl @Inject constructor(
         baseCurrency = baseCurrency,
         targetCurrency = targetCurrency,
         rate = rate,
+        rateDate = rateDate,
         lastUpdated = lastUpdated,
         isOfflineAvailable = isOfflineAvailable
     )
