@@ -1,0 +1,47 @@
+package com.offlinecurrencyconverter.app.data
+
+import java.io.IOException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class PairQuotesTest {
+    @get:Rule val folder = TemporaryFolder()
+
+    private fun body(pair: String) =
+        """{"symbol":"$pair","rate":1.25,"timestamp":1602714051}"""
+
+    @Test fun providerTimeIsUnixSecondsAndPairMustMatch() {
+        val quote = PairQuote.parse(body("GBP/EUR"), "GBP/EUR", 999)!!
+        assertEquals("2020-10-14 22:20:51 UTC", quote.displayTime)
+        assertEquals(999L, quote.fetched)
+        assertNull(PairQuote.parse(body("EUR/GBP"), "GBP/EUR", 999))
+        assertNull(PairQuote.parse("""{"code":429}""", "GBP/EUR", 999))
+    }
+
+    @Test fun pairSwitchExpiryAndRestart() = runBlocking {
+        var clock = 1234000L
+        val calls = mutableListOf<String>()
+        val quotes = PairQuotes(folder.root, { clock }) { symbol, _ ->
+            calls.add(symbol)
+            body(symbol)
+        }
+        quotes.saveKey(java.util.UUID.randomUUID().toString())
+        assertFalse(quotes.resolve("GBP/EUR", true)!!.cached)
+        assertFalse(quotes.resolve("EUR/GBP", true)!!.cached)
+        clock += 299999
+        assertTrue(quotes.resolve("GBP/EUR", true)!!.cached)
+        assertEquals(2, calls.size)
+        clock++
+        assertFalse(quotes.resolve("GBP/EUR", true)!!.cached)
+        assertEquals(3, calls.size)
+        clock += 300000
+        val restarted = PairQuotes(folder.root, { clock }) { _, _ -> throw IOException() }
+        val saved = restarted.resolve("GBP/EUR", true)!!
+        assertTrue(saved.cached)
+        assertEquals(2.5, saved.quote.rate * 2, 0.0)
+        assertNull(restarted.resolve("EUR/JPY", true))
+    }
+}

@@ -67,6 +67,10 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val currencies by viewModel.currencies.collectAsState()
+    val directory = androidx.compose.ui.platform.LocalContext.current.noBackupFilesDir
+    val quotes = remember(directory) { com.offlinecurrencyconverter.app.data.PairQuotes(directory) }
+    var key by remember { mutableStateOf("") }
+    var configured by remember { mutableStateOf(quotes.key().isNotEmpty()) }
     var showFavoritesPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.syncError, uiState.syncSuccess, uiState.historicalSyncError, uiState.historicalSyncSuccess) {
@@ -88,6 +92,31 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            item {
+                Column {
+                    OutlinedTextField(
+                        value = key, onValueChange = { key = it }, singleLine = true,
+                        label = { Text("Twelve Data API key") },
+                        placeholder = { if (configured) Text("Key saved") },
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
+                        )
+                    )
+                    Row {
+                        Button(enabled = key.isNotBlank(), onClick = {
+                            quotes.saveKey(key)
+                            key = ""
+                            configured = true
+                        }) { Text("Save key") }
+                        Button(enabled = configured, onClick = {
+                            quotes.saveKey("")
+                            key = ""
+                            configured = false
+                        }) { Text("Clear key") }
+                    }
+                }
+            }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

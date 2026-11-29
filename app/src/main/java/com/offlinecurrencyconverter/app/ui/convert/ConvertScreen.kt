@@ -1,5 +1,6 @@
 package com.offlinecurrencyconverter.app.ui.convert
 
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +61,26 @@ fun ConvertScreen(
     viewModel: ConvertViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val directory = androidx.compose.ui.platform.LocalContext.current.noBackupFilesDir
+    val quotes = remember(directory) { com.offlinecurrencyconverter.app.data.PairQuotes(directory) }
+    val source = uiState.sourceCurrency?.code
+    val target = uiState.targetCurrency?.code
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    var refreshRequest by remember { mutableStateOf(0) }
+    LaunchedEffect(source, target, refreshRequest, lifecycle) {
+        if (source == null || target == null || source == target) return@LaunchedEffect
+        val symbol = "$source/$target"
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            viewModel.acceptQuote(symbol, quotes.resolve(symbol, false))
+            while (true) {
+                val selected = quotes.resolve(symbol, true)
+                viewModel.acceptQuote(symbol, selected)
+                val age = selected?.quote?.let { System.currentTimeMillis() - it.fetched }
+                val delayMs = if (age != null && age in 0L until 300_000L) 300_000L - age else 300_000L
+                kotlinx.coroutines.delay(delayMs)
+            }
+        }
+    }
     val amount by viewModel.amount.collectAsState()
     val currencies by viewModel.currencies.collectAsState()
     val recentConversions by viewModel.recentConversions.collectAsState()
@@ -107,7 +128,7 @@ fun ConvertScreen(
     } else {
         val pullRefreshState = rememberPullRefreshState(
             refreshing = uiState.isRefreshing,
-            onRefresh = viewModel::refresh
+            onRefresh = { refreshRequest++; viewModel.refresh() }
         )
         Box(
             modifier = Modifier
@@ -158,6 +179,16 @@ fun ConvertScreen(
                         lastSyncTime = uiState.lastSyncTime,
                         multiCurrencyConversions = uiState.multiCurrencyConversions
                     )
+                }
+
+                item {
+                    val selected = uiState.quote?.takeIf { it.quote.symbol == "$source/$target" }
+                    if (selected != null) {
+                        val status = if (selected.cached) " (cached)" else ""
+                        Text("Twelve Data$status · ${selected.quote.displayTime}")
+                    } else if (uiState.conversionResult != null && source != target) {
+                        Text("Frankfurter (offline rates)")
+                    }
                 }
 
                 if (uiState.historicalRatesChart) {

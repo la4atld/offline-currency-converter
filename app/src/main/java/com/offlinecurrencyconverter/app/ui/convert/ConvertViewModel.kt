@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.offlinecurrencyconverter.app.ui.components.NumberFormatter
-import java.text.DecimalFormatSymbols
 import java.util.Locale
 
 data class MultiCurrencyResult(
@@ -52,6 +51,7 @@ data class ConvertUiState(
     val selectedDateRange: Int = 30,
     val multiCurrencyConversions: List<MultiCurrencyResult> = emptyList(),
     val multiCurrencyView: Boolean = false,
+    val quote: com.offlinecurrencyconverter.app.data.SelectedQuote? = null,
     val historicalRatesChart: Boolean = true
 )
 
@@ -297,11 +297,7 @@ class ConvertViewModel @Inject constructor(
 
     fun onAmountChange(newAmount: String) {
         val locale = Locale.getDefault()
-        val symbols = DecimalFormatSymbols.getInstance(locale)
-        val decimalSep = symbols.decimalSeparator
-        val groupingSep = symbols.groupingSeparator
-        val filtered = newAmount.filter { it.isDigit() || it == decimalSep || it == groupingSep || it == ' ' }
-        val formatted = NumberFormatter.formatInput(filtered, locale)
+        val formatted = NumberFormatter.formatEditedInput(newAmount, locale)
         _amount.value = formatted
         val parsed = NumberFormatter.parseInput(formatted, locale)
         if (formatted.isEmpty() || parsed == null) {
@@ -311,7 +307,7 @@ class ConvertViewModel @Inject constructor(
     }
 
     fun onSourceCurrencyChange(currency: Currency) {
-        _uiState.value = _uiState.value.copy(sourceCurrency = currency, error = null)
+        _uiState.value = _uiState.value.copy(sourceCurrency = currency, error = null, quote = null, conversionResult = null)
         viewModelScope.launch {
             preferencesManager.saveSourceCurrency(currency.code)
             preferencesManager.addRecentCurrency(currency.code)
@@ -325,7 +321,7 @@ class ConvertViewModel @Inject constructor(
     }
 
     fun onTargetCurrencyChange(currency: Currency) {
-        _uiState.value = _uiState.value.copy(targetCurrency = currency, error = null)
+        _uiState.value = _uiState.value.copy(targetCurrency = currency, error = null, quote = null, conversionResult = null)
         viewModelScope.launch {
             preferencesManager.saveTargetCurrency(currency.code)
             preferencesManager.addRecentCurrency(currency.code)
@@ -352,6 +348,7 @@ class ConvertViewModel @Inject constructor(
         _uiState.value = current.copy(
             sourceCurrency = newSource,
             targetCurrency = newTarget,
+            quote = null, conversionResult = null,
             error = null
         )
 
@@ -402,9 +399,27 @@ class ConvertViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(filteredHistoricalRates = filtered)
     }
 
+    fun acceptQuote(symbol: String, quote: com.offlinecurrencyconverter.app.data.SelectedQuote?) {
+        val state = _uiState.value
+        val source = state.sourceCurrency ?: return
+        val target = state.targetCurrency ?: return
+        if (symbol != "${source.code}/${target.code}") return
+        _uiState.value = state.copy(quote = quote)
+        NumberFormatter.parseInput(_amount.value, Locale.getDefault())?.let { performConversion(it, source, target) }
+    }
+
     private fun performConversion(amount: Double, source: Currency, target: Currency) {
         viewModelScope.launch {
-            val result = convertCurrencyUseCase(amount, source, target)
+            val quote = _uiState.value.quote?.quote?.takeIf { it.symbol == "${source.code}/${target.code}" }
+            val result = if (quote == null) convertCurrencyUseCase(amount, source, target) else runCatching {
+                val converted = amount * quote.rate
+                require(amount >= 0 && converted.isFinite()) { "Conversion result is out of range" }
+                ConversionResult(amount, source, converted, target, quote.rate)
+            }
+            val current = _uiState.value
+            if (current.sourceCurrency != source || current.targetCurrency != target ||
+                NumberFormatter.parseInput(_amount.value, Locale.getDefault()) != amount ||
+                current.quote?.quote?.takeIf { it.symbol == "${source.code}/${target.code}" } != quote) return@launch
             result.fold(
                 onSuccess = { conversion ->
                     _uiState.value = _uiState.value.copy(
