@@ -51,7 +51,6 @@ data class ConvertUiState(
     val selectedDateRange: Int = 30,
     val multiCurrencyConversions: List<MultiCurrencyResult> = emptyList(),
     val multiCurrencyView: Boolean = false,
-    val frankRefreshFailed: Boolean = false,
     val quote: com.offlinecurrencyconverter.app.data.SelectedQuote? = null,
     val historicalRatesChart: Boolean = true
 )
@@ -276,6 +275,7 @@ class ConvertViewModel @Inject constructor(
                 baseCurrency = "EUR",
                 targetCurrencies = emptyList()
             )
+            quoteStore?.markFrankResult(result.isSuccess)
             if (result.isSuccess) {
                 exchangeRateRepository.fetchAndStoreHistoricalRates().onFailure {
                     Log.w(TAG, "Historical sync failed after refresh: ${it.message}")
@@ -285,12 +285,12 @@ class ConvertViewModel @Inject constructor(
                 onSuccess = {
                     val lastSync = exchangeRateRepository.getLastUpdateTime()
                     _uiState.value = _uiState.value.copy(
-                        isRefreshing = false, frankRefreshFailed = false,
+                        isRefreshing = false,
                         lastSyncTime = lastSync
                     )
                 },
                 onFailure = {
-                    _uiState.value = _uiState.value.copy(isRefreshing = false, frankRefreshFailed = true)
+                    _uiState.value = _uiState.value.copy(isRefreshing = false)
                 }
             )
         }

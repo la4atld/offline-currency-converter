@@ -76,7 +76,10 @@ fun ConvertScreen(
     var busy by remember(pair) { mutableStateOf(false) }
     var frank by remember(pair) { mutableStateOf<com.offlinecurrencyconverter.app.domain.model.ExchangeRate?>(null) }
     LaunchedEffect(source, target, twelve, uiState.lastSyncTime, uiState.isRefreshing) {
-        if (!twelve && source != null && target != null) frank = viewModel.storedRate(source, target)
+        if (!twelve && source != null && target != null) {
+            frank = viewModel.storedRate(source, target)
+            viewModel.acceptQuote(pair, null)
+        }
     }
     LaunchedEffect(pair, request, hours, lifecycle, uiState.historicalRatesChart) {
         viewModel.useProvider(twelve, quotes)
@@ -210,7 +213,7 @@ fun ConvertScreen(
                         conversionResult = uiState.conversionResult,
                         error = uiState.error,
                         lastSyncTime = fetched,
-                        refreshFailed = if (twelve) selected?.failed == true else uiState.frankRefreshFailed,
+                        refreshFailed = if (twelve) selected?.failed == true else quotes.frankFailed(),
                         details = "$provider · $pair\nQuote: ${quoted ?: "Unavailable"}\nFetched: ${fetched?.let { com.offlinecurrencyconverter.app.data.PairQuote.localTime(it) } ?: "Never"}",
                         multiCurrencyConversions = uiState.multiCurrencyConversions
                     )
@@ -279,10 +282,11 @@ fun ConvertScreen(
                                     }
                                     else -> {
                                         Text(
-                                            text = stringResource(R.string.historical_rates_unavailable),
+                                            text = "$provider · " + stringResource(R.string.historical_rates_unavailable),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        TextButton(onClick = sync) { Text("Sync now") }
                                     }
                                 }
                             }
