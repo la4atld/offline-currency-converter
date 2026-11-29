@@ -5,7 +5,8 @@ data class ExchangeRate(
     val targetCurrency: String,
     val rate: Double,
     val lastUpdated: Long,
-    val isOfflineAvailable: Boolean = false
+    val isOfflineAvailable: Boolean = false,
+    val rateDate: String? = null
 ) {
     override fun equals(other: Any?): Boolean = other is ExchangeRate &&
         baseCurrency == other.baseCurrency && targetCurrency == other.targetCurrency
