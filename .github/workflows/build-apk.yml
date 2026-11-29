@@ -34,10 +34,10 @@ jobs:
                    vectorDrawables {
           diff --git a/app/src/androidTest/java/com/offlinecurrencyconverter/app/ui/components/InputCursorUiTest.kt b/app/src/androidTest/java/com/offlinecurrencyconverter/app/ui/components/InputCursorUiTest.kt
           new file mode 100644
-          index 0000000..6243578
+          index 0000000..9285d77
           --- /dev/null
           +++ b/app/src/androidTest/java/com/offlinecurrencyconverter/app/ui/components/InputCursorUiTest.kt
-          @@ -0,0 +1,51 @@
+          @@ -0,0 +1,57 @@
           +package com.offlinecurrencyconverter.app.ui.components
           +
           +import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -51,6 +51,12 @@ jobs:
           +
           +class InputCursorUiTest {
           +    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+          +
+          +    @OptIn(ExperimentalTestApi::class)
+          +    @org.junit.Before
+          +    fun waitForAmountField() {
+          +        rule.waitUntilExactlyOneExists(hasTestTag("amount_input"), 30_000)
+          +    }
           +
           +    private fun assertInput(text: String, cursor: Int) {
           +        rule.onNodeWithTag("amount_input")
