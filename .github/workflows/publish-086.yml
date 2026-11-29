@@ -1,0 +1,24 @@
+name: Publish verified v0.8.6 assets
+on:
+  push:
+    branches: [publish-v0.8.6]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse v0.8.6)" = 9e6e75795d350169f0f77244e75791c22392d0e9
+          echo 'c9b061b2659a1a7881d9b8bfa4967cbf2c0f823282cc2b1c28f88847a3abe0dd  currency-converter-0.8.6.apk' | sha256sum -c
+          git archive --format=tar.gz --prefix=offline-currency-converter-0.8.6/ -o offline-currency-converter-0.8.6-source.tar.gz v0.8.6
+          if ! gh release view v0.8.6 >/dev/null 2>&1; then
+            gh release create v0.8.6 --verify-tag --draft --title 'Offline Currency Converter v0.8.6' --notes-file release-notes.txt
+          fi
+          gh release upload v0.8.6 currency-converter-0.8.6.apk offline-currency-converter-0.8.6-source.tar.gz --clobber
+          gh release edit v0.8.6 --draft=false

@@ -1,0 +1,3 @@
+Swipe down or use Settings → Sync Now to refresh the selected provider. The converter updates its rate and “Last synced” as soon as the fetch is saved, even when Frankfurter returns identical rates. Chart loading runs independently. Failed refreshes retain the last saved rate and its fetch time.
+
+Version code 16. Verified an in-place upgrade from v0.8.5 with saved settings and rates.
