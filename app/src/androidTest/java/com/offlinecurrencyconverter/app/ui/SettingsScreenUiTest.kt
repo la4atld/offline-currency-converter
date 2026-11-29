@@ -5,6 +5,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
 import com.offlinecurrencyconverter.app.MainActivity
 import org.junit.Rule
@@ -14,6 +17,12 @@ class SettingsScreenUiTest {
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @org.junit.Before
+    fun waitForConverter() {
+        composeTestRule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasTestTag("amount_input"), 30_000)
+    }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Test
@@ -85,6 +94,7 @@ class SettingsScreenUiTest {
 
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("about_section"))
         composeTestRule.onNodeWithTag("about_section")
             .performScrollTo()
             .assertIsDisplayed()
