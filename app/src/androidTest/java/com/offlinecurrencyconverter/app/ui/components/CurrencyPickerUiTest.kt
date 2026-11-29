@@ -16,6 +16,12 @@ class CurrencyPickerUiTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @org.junit.Before
+    fun waitForConverter() {
+        composeTestRule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasTestTag("amount_input"), 30_000)
+    }
+
     @OptIn(ExperimentalMaterial3Api::class)
     @Test
     fun TC_P001_openCurrencyPicker_fromSourceCurrency() {
