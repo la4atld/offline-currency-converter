@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performScrollTo
 import com.offlinecurrencyconverter.app.MainActivity
+import androidx.compose.ui.test.*
 import org.junit.Rule
 import org.junit.Test
 
@@ -22,6 +23,29 @@ class SettingsScreenUiTest {
     @org.junit.Before
     fun waitForConverter() {
         composeTestRule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasTestTag("amount_input"), 30_000)
+    }
+
+    @Test
+    fun keyVisibilitySavingAndProviderSelection() {
+        composeTestRule.onNodeWithTag("open_settings").performClick()
+        val provider = composeTestRule.onNodeWithText("Twelve Data", substring = false)
+        val field = composeTestRule.onNodeWithTag("api_key")
+        val save = composeTestRule.onNodeWithText("Save key")
+        val sample = java.util.UUID.randomUUID().toString()
+        provider.assertIsNotEnabled()
+        save.assertIsNotEnabled()
+        field.performTextReplacement(sample)
+        save.performClick()
+        save.assertIsNotEnabled()
+        provider.assertIsEnabled().performClick()
+        composeTestRule.onNodeWithContentDescription("Show key").performClick()
+        field.assertTextContains(sample)
+        save.assertIsNotEnabled()
+        composeTestRule.onNodeWithContentDescription("Hide key").performClick()
+        field.performTextClearance()
+        save.performClick()
+        provider.assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Frankfurter").assertIsSelected()
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
