@@ -11,5 +11,6 @@ data class ExchangeRateEntity(
     val targetCurrency: String,
     val rate: Double,
     val lastUpdated: Long,
-    val isOfflineAvailable: Boolean = false
+    val isOfflineAvailable: Boolean = false,
+    val rateDate: String? = null
 )
