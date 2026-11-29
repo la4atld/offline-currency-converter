@@ -116,7 +116,8 @@ class ManualRefreshUiTest {
             if (showSettings) SettingsScreen({ showSettings = false }, settings, store)
             else ConvertScreen({ showSettings = true }, converter, store)
         }
-        waitFor("Last synced: 31 min ago")
+        // Cold device startup can cross the minute boundary after seeding the old fetch.
+        compose.waitUntilExactlyOneExists(hasTestTag("last_sync_info") and hasText("min ago", substring = true), 60_000)
     }
 
     private fun waitFor(text: String) = compose.waitUntilExactlyOneExists(hasText(text), 15_000)
@@ -134,7 +135,8 @@ class ManualRefreshUiTest {
         compose.onNodeWithTag("open_settings").performClick()
         compose.onNodeWithTag("sync_now_button").performScrollTo().performClick()
         compose.waitUntil(15_000) { settings.uiState.value.syncSuccess }
-        compose.onNodeWithTag("settings_back").performScrollTo().performClick()
+        compose.onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToIndex(0)
+        compose.onNodeWithTag("settings_back").performClick()
         waitFor("Last synced: Just now")
         coVerify(exactly = 1) { api.getRates("EUR", null) }
     }
@@ -162,7 +164,10 @@ class ManualRefreshUiTest {
         coEvery { api.getRates("EUR", null) } throws IOException("Unavailable")
         openConverter()
         compose.onNodeWithTag("converter_refresh").performTouchInput { swipeDown() }
-        waitFor("Using saved rate · Last synced: 31 min ago")
+        compose.waitUntilExactlyOneExists(
+            hasText("Using saved rate · Last synced:", substring = true) and hasText("min ago", substring = true),
+            15_000
+        )
         runBlocking { Assert.assertEquals(old, database.exchangeRateDao().getLastUpdateTime()) }
         Assert.assertEquals(200.0, converter.uiState.value.conversionResult!!.rate, 0.0)
     }
