@@ -1,5 +1,7 @@
 package com.offlinecurrencyconverter.app.ui.settings
 
+import com.offlinecurrencyconverter.app.data.PairQuotes
+import kotlinx.coroutines.flow.first
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -125,9 +127,7 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(historicalRatesChart = enabled)
         viewModelScope.launch {
             preferencesManager.saveHistoricalRatesChart(enabled)
-            if (enabled) {
-                exchangeRateRepository.fetchAndStoreHistoricalRates()
-            }
+
         }
     }
 
@@ -143,11 +143,23 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun syncNow() {
+    private suspend fun syncSelected(quotes: PairQuotes, historyOnly: Boolean): Result<Unit> = runCatching {
+        val source = preferencesManager.sourceCurrency.first() ?: "USD"
+        val target = preferencesManager.targetCurrency.first() ?: "EUR"
+        if (source == target) return@runCatching
+        val pair = "$source/$target"
+        val rateOk = historyOnly || quotes.resolve(pair, true, force = true)?.cached == false
+        val historyOk = if (historyOnly || preferencesManager.historicalRatesChart.first())
+            !quotes.history(pair, true, 0, true).failed else true
+        check(rateOk) { "Quote refresh failed. Saved rates are still available." }
+        check(historyOk) { "Daily history unavailable. Saved history is still available." }
+    }
+
+    fun syncNow(quotes: PairQuotes? = null) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSyncing = true, syncError = null, syncSuccess = false)
-            val result = syncExchangeRatesUseCase.forceSync()
-            if (result.isSuccess) {
+            val result = if (quotes != null) syncSelected(quotes, false) else syncExchangeRatesUseCase.forceSync()
+            if (quotes == null && result.isSuccess) {
                 syncHistoricalRatesUseCase().onFailure {
                     Log.w(TAG, "Historical sync failed after latest rates sync: ${it.message}")
                 }
@@ -170,14 +182,14 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun syncHistoricalNow() {
+    fun syncHistoricalNow(quotes: PairQuotes? = null) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
                 isSyncingHistorical = true,
                 historicalSyncError = null,
                 historicalSyncSuccess = false
             )
-            val result = syncHistoricalRatesUseCase(force = true)
+            val result = if (quotes != null) syncSelected(quotes, true) else syncHistoricalRatesUseCase(force = true)
             result.fold(
                 onSuccess = {
                     _uiState.value = _uiState.value.copy(

@@ -20,7 +20,9 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -69,8 +71,7 @@ fun SettingsScreen(
     val currencies by viewModel.currencies.collectAsState()
     val directory = androidx.compose.ui.platform.LocalContext.current.noBackupFilesDir
     val quotes = remember(directory) { com.offlinecurrencyconverter.app.data.PairQuotes(directory) }
-    var key by remember { mutableStateOf("") }
-    var configured by remember { mutableStateOf(quotes.key().isNotEmpty()) }
+    var twelve by remember { mutableStateOf(quotes.usesTwelve()) }
     var showFavoritesPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.syncError, uiState.syncSuccess, uiState.historicalSyncError, uiState.historicalSyncSuccess) {
@@ -92,31 +93,6 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item {
-                Column {
-                    OutlinedTextField(
-                        value = key, onValueChange = { key = it }, singleLine = true,
-                        label = { Text("Twelve Data API key") },
-                        placeholder = { if (configured) Text("Key saved") },
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password
-                        )
-                    )
-                    Row {
-                        Button(enabled = key.isNotBlank(), onClick = {
-                            quotes.saveKey(key)
-                            key = ""
-                            configured = true
-                        }) { Text("Save key") }
-                        Button(enabled = configured, onClick = {
-                            quotes.saveKey("")
-                            key = ""
-                            configured = false
-                        }) { Text("Clear key") }
-                    }
-                }
-            }
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -146,7 +122,12 @@ fun SettingsScreen(
                     onSyncIntervalChange = viewModel::onSyncIntervalChange,
                     lastSyncTime = uiState.lastSyncTime,
                     isSyncing = uiState.isSyncing,
-                    onSyncNow = viewModel::syncNow,
+                    onSyncNow = { viewModel.syncNow(if (twelve) quotes else null) },
+                    quotes = quotes, twelve = twelve, onSelect = {
+                        quotes.selectTwelve(it)
+                        twelve = quotes.usesTwelve()
+                        viewModel.clearSyncStatus()
+                    },
                     syncError = uiState.syncError,
                     syncSuccess = uiState.syncSuccess
                 )
@@ -164,7 +145,7 @@ fun SettingsScreen(
                     historicalRatesChart = uiState.historicalRatesChart,
                     onHistoricalRatesChartToggle = viewModel::onHistoricalRatesChartToggle,
                     isSyncingHistorical = uiState.isSyncingHistorical,
-                    onSyncHistoricalNow = viewModel::syncHistoricalNow,
+                    onSyncHistoricalNow = { viewModel.syncHistoricalNow(if (twelve) quotes else null) },
                     historicalSyncError = uiState.historicalSyncError,
                     historicalSyncSuccess = uiState.historicalSyncSuccess
                 )
@@ -204,6 +185,9 @@ fun SettingsScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SyncSection(
+    quotes: com.offlinecurrencyconverter.app.data.PairQuotes,
+    twelve: Boolean,
+    onSelect: (Boolean) -> Unit,
     syncInterval: SyncInterval,
     onSyncIntervalChange: (SyncInterval) -> Unit,
     lastSyncTime: Long?,
@@ -233,7 +217,7 @@ private fun SyncSection(
                 )
                 Spacer(modifier = Modifier.padding(8.dp))
                 Text(
-                    text = stringResource(R.string.exchange_rate_sync),
+                    text = "Exchange rate provider",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("exchange_rate_sync")
@@ -242,13 +226,43 @@ private fun SyncSection(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Text(
-                text = stringResource(R.string.about_description),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
+            var saved by remember { mutableStateOf(quotes.key()) }
+            var draft by remember { mutableStateOf(saved) }
+            var visible by remember { mutableStateOf(false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilterChip(selected = !twelve, onClick = { onSelect(false) },
+                    label = { Text("Frankfurter") },
+                    leadingIcon = if (!twelve) {{ Icon(Icons.Default.Check, null) }} else null)
+                FilterChip(selected = twelve, enabled = saved.isNotEmpty(), onClick = { onSelect(true) },
+                    label = { Text("Twelve Data") }, leadingIcon = when {
+                        saved.isEmpty() -> {{ Icon(Icons.Default.Lock, null) }}
+                        twelve -> {{ Icon(Icons.Default.Check, null) }}
+                        else -> null
+                    })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("api_key"),
+                    label = { Text("Twelve Data API key") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                    visualTransformation = if (visible) androidx.compose.ui.text.input.VisualTransformation.None
+                        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    trailingIcon = { IconButton(onClick = { visible = !visible }) {
+                        Icon(if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            if (visible) "Hide key" else "Show key")
+                    } })
+                Button(enabled = draft.trim() != saved, onClick = {
+                    quotes.saveKey(draft)
+                    saved = quotes.key()
+                    draft = saved
+                    visible = false
+                    onSelect(quotes.usesTwelve())
+                }) { Icon(Icons.Default.Save, null); Text("Save key") }
+            }
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
 
             ExposedDropdownMenuBox(
                 expanded = expanded,
@@ -284,15 +298,6 @@ private fun SyncSection(
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-
-            val syncStatus = formatSyncStatus(lastSyncTime)
-            Text(
-                text = syncStatus,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
 
             Button(
                 onClick = onSyncNow,
