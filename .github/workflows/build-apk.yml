@@ -1,0 +1,322 @@
+name: Build cursor-fixed APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply cursor fix for this build
+        run: |
+          cat > /tmp/cursor-fix.patch <<'CURSOR_FIX_PATCH'
+          diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+          index 289c702..48f1df4 100644
+          --- a/app/build.gradle.kts
+          +++ b/app/build.gradle.kts
+          @@ -27,11 +27,11 @@
+           
+           
+               defaultConfig {
+          -        applicationId = "com.offlinecurrencyconverter.app"
+          +        applicationId = "com.offlinecurrencyconverter.app.la4atld"
+                   minSdk = 26
+                   targetSdk = 37
+                   versionCode = 12
+          -        versionName = "0.8.3"
+          +        versionName = "0.8.3-cursorfix.1"
+           
+                   testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+                   vectorDrawables {
+          diff --git a/app/src/androidTest/java/com/offlinecurrencyconverter/app/ui/components/InputCursorUiTest.kt b/app/src/androidTest/java/com/offlinecurrencyconverter/app/ui/components/InputCursorUiTest.kt
+          new file mode 100644
+          index 0000000..6243578
+          --- /dev/null
+          +++ b/app/src/androidTest/java/com/offlinecurrencyconverter/app/ui/components/InputCursorUiTest.kt
+          @@ -0,0 +1,51 @@
+          +package com.offlinecurrencyconverter.app.ui.components
+          +
+          +import androidx.compose.ui.test.junit4.createAndroidComposeRule
+          +import androidx.compose.ui.test.*
+          +import androidx.compose.ui.semantics.SemanticsProperties
+          +import androidx.compose.ui.text.TextRange
+          +import com.offlinecurrencyconverter.app.MainActivity
+          +import org.junit.Rule
+          +import org.junit.Test
+          +import java.util.Locale
+          +
+          +class InputCursorUiTest {
+          +    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+          +
+          +    private fun assertInput(text: String, cursor: Int) {
+          +        rule.onNodeWithTag("amount_input")
+          +            .assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText,
+          +                androidx.compose.ui.text.AnnotatedString(text)))
+          +            .assert(SemanticsMatcher.expectValue(SemanticsProperties.TextSelectionRange, TextRange(cursor)))
+          +    }
+          +
+          +    @Test fun typingAcrossGroupingBoundariesKeepsCursorAtEnd() {
+          +        val field = rule.onNodeWithTag("amount_input")
+          +        field.performTextClearance()
+          +        var raw = ""
+          +        for (digit in "12345678") {
+          +            raw += digit
+          +            field.performTextInput(digit.toString())
+          +            val expected = NumberFormatter.formatInput(raw, Locale.getDefault())
+          +            assertInput(expected, expected.length)
+          +        }
+          +    }
+          +
+          +    @OptIn(ExperimentalTestApi::class)
+          +    @Test fun editingInMiddlePreservesPosition() {
+          +        val field = rule.onNodeWithTag("amount_input")
+          +        field.performTextReplacement("1234")
+          +        field.performTextInputSelection(TextRange(3))
+          +        field.performTextInput("9")
+          +        val expected = NumberFormatter.formatInput("12934", Locale.getDefault())
+          +        assertInput(expected, 4)
+          +    }
+          +
+          +    @Test fun clearingThenTypingStartsAtEnd() {
+          +        val field = rule.onNodeWithTag("amount_input")
+          +        field.performTextReplacement("1234")
+          +        field.performTextClearance()
+          +        field.performTextInput("5")
+          +        assertInput("5", 1)
+          +    }
+          +}
+          diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+          index 69fc9ab..d3fb934 100644
+          --- a/app/src/main/AndroidManifest.xml
+          +++ b/app/src/main/AndroidManifest.xml
+          @@ -11,7 +11,7 @@
+                   android:dataExtractionRules="@xml/data_extraction_rules"
+                   android:fullBackupContent="@xml/backup_rules"
+                   android:icon="@mipmap/ic_launcher"
+          -        android:label="@string/app_name"
+          +        android:label="@string/custom_app_name"
+                   android:roundIcon="@mipmap/ic_launcher_round"
+                   android:supportsRtl="true"
+                   android:theme="@style/Theme.OfflineCurrencyConverter">
+          diff --git a/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/ConversionCard.kt b/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/ConversionCard.kt
+          index 8496d77..6497f3a 100644
+          --- a/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/ConversionCard.kt
+          +++ b/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/ConversionCard.kt
+          @@ -31,6 +31,9 @@
+           import androidx.compose.material3.Text
+           import androidx.compose.runtime.Composable
+           import androidx.compose.runtime.LaunchedEffect
+          +import androidx.compose.runtime.getValue
+          +import androidx.compose.runtime.setValue
+          +import androidx.compose.runtime.mutableStateOf
+           import androidx.compose.runtime.remember
+           import androidx.compose.ui.Alignment
+           import androidx.compose.ui.Modifier
+          @@ -45,6 +48,8 @@
+           import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+           import androidx.compose.ui.platform.testTag
+           import androidx.compose.ui.res.stringResource
+          +import androidx.compose.ui.text.TextRange
+          +import androidx.compose.ui.text.input.TextFieldValue
+           import androidx.compose.ui.text.AnnotatedString
+           import androidx.compose.ui.text.font.FontWeight
+           import androidx.compose.ui.text.input.ImeAction
+          @@ -78,6 +83,13 @@ fun ConversionCard(
+               modifier: Modifier = Modifier,
+               detectionInfo: String? = null
+           ) {
+          +    var amountField by remember { mutableStateOf(TextFieldValue(amount, TextRange(amount.length))) }
+          +    // Restore externally changed amounts (including clear) without resetting selection on edits.
+          +    LaunchedEffect(amount) {
+          +        if (amount != amountField.text) {
+          +            amountField = TextFieldValue(amount, TextRange(amount.length))
+          +        }
+          +    }
+               val focusRequester = remember { FocusRequester() }
+               val keyboardController = LocalSoftwareKeyboardController.current
+           
+          @@ -128,8 +140,22 @@ fun ConversionCard(
+                       Spacer(modifier = Modifier.height(16.dp))
+           
+                       OutlinedTextField(
+          -                value = amount,
+          -                onValueChange = onAmountChange,
+          +                value = amountField,
+          +                onValueChange = { edited ->
+          +                    val locale = java.util.Locale.getDefault()
+          +                    val formatted = NumberFormatter.formatEditedInput(edited.text, locale)
+          +                    fun map(offset: Int) = NumberFormatter.mapInputOffset(
+          +                        edited.text, formatted, offset, locale
+          +                    )
+          +                    amountField = edited.copy(
+          +                        text = formatted,
+          +                        selection = TextRange(map(edited.selection.start), map(edited.selection.end)),
+          +                        composition = edited.composition?.let {
+          +                            TextRange(map(it.start), map(it.end))
+          +                        }
+          +                    )
+          +                    if (formatted != amount) onAmountChange(formatted)
+          +                },
+                           label = { Text(stringResource(R.string.amount)) },
+                           keyboardOptions = KeyboardOptions(
+                               keyboardType = KeyboardType.Decimal,
+          diff --git a/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/NumberFormatter.kt b/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/NumberFormatter.kt
+          index 9e038bd..73f7785 100644
+          --- a/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/NumberFormatter.kt
+          +++ b/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/NumberFormatter.kt
+          @@ -107,6 +107,28 @@ fun isValidInput(input: String, locale: Locale): Boolean {
+                   return parsed != null && parsed >= 0
+               }
+           
+          +    fun formatEditedInput(input: String, locale: Locale): String {
+          +        val symbols = DecimalFormatSymbols.getInstance(locale)
+          +        val filtered = input.filter {
+          +            it.isDigit() || it == symbols.decimalSeparator ||
+          +                it == symbols.groupingSeparator || it == ' '
+          +        }
+          +        return formatInput(filtered, locale)
+          +    }
+          +
+          +    /** Anchor selection to significant characters on its right, ignoring inserted grouping. */
+          +    fun mapInputOffset(input: String, formatted: String, offset: Int, locale: Locale): Int {
+          +        val decimal = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+          +        fun significant(char: Char) = char.isDigit() || char == decimal
+          +        val remaining = input.drop(offset.coerceIn(0, input.length)).count(::significant)
+          +        if (remaining == 0) return formatted.length
+          +        var seen = 0
+          +        for (index in formatted.indices.reversed()) {
+          +            if (significant(formatted[index]) && ++seen == remaining) return index
+          +        }
+          +        return 0
+          +    }
+          +
+               fun formatInput(input: String): String = formatInput(input, Locale.getDefault())
+           
+               fun formatInput(input: String, locale: Locale): String {
+          diff --git a/app/src/main/java/com/offlinecurrencyconverter/app/ui/convert/ConvertViewModel.kt b/app/src/main/java/com/offlinecurrencyconverter/app/ui/convert/ConvertViewModel.kt
+          index 6659cf2..d810659 100644
+          --- a/app/src/main/java/com/offlinecurrencyconverter/app/ui/convert/ConvertViewModel.kt
+          +++ b/app/src/main/java/com/offlinecurrencyconverter/app/ui/convert/ConvertViewModel.kt
+          @@ -28,7 +28,6 @@
+           import kotlinx.coroutines.launch
+           import javax.inject.Inject
+           import com.offlinecurrencyconverter.app.ui.components.NumberFormatter
+          -import java.text.DecimalFormatSymbols
+           import java.util.Locale
+           
+           data class MultiCurrencyResult(
+          @@ -297,11 +296,7 @@ fun refresh() {
+           
+               fun onAmountChange(newAmount: String) {
+                   val locale = Locale.getDefault()
+          -        val symbols = DecimalFormatSymbols.getInstance(locale)
+          -        val decimalSep = symbols.decimalSeparator
+          -        val groupingSep = symbols.groupingSeparator
+          -        val filtered = newAmount.filter { it.isDigit() || it == decimalSep || it == groupingSep || it == ' ' }
+          -        val formatted = NumberFormatter.formatInput(filtered, locale)
+          +        val formatted = NumberFormatter.formatEditedInput(newAmount, locale)
+                   _amount.value = formatted
+                   val parsed = NumberFormatter.parseInput(formatted, locale)
+                   if (formatted.isEmpty() || parsed == null) {
+          diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+          index d1b9678..5a555ce 100644
+          --- a/app/src/main/res/values/strings.xml
+          +++ b/app/src/main/res/values/strings.xml
+          @@ -1,5 +1,6 @@
+           <?xml version="1.0" encoding="utf-8"?>
+           <resources>
+          +    <string name="custom_app_name">Currency Converter (Fixed)</string>
+               <!-- App -->
+               <string name="app_name">Offline Currency Converter</string>
+           
+          diff --git a/app/src/test/java/com/offlinecurrencyconverter/app/ui/components/InputCursorTest.kt b/app/src/test/java/com/offlinecurrencyconverter/app/ui/components/InputCursorTest.kt
+          new file mode 100644
+          index 0000000..694953c
+          --- /dev/null
+          +++ b/app/src/test/java/com/offlinecurrencyconverter/app/ui/components/InputCursorTest.kt
+          @@ -0,0 +1,27 @@
+          +package com.offlinecurrencyconverter.app.ui.components
+          +
+          +import java.util.Locale
+          +import org.junit.Assert.assertEquals
+          +import org.junit.Test
+          +
+          +class InputCursorTest {
+          +    private fun check(input: String, cursor: Int, expected: String, expectedCursor: Int,
+          +                      locale: Locale = Locale.UK) {
+          +        val formatted = NumberFormatter.formatEditedInput(input, locale)
+          +        assertEquals(expected, formatted)
+          +        assertEquals(expectedCursor, NumberFormatter.mapInputOffset(input, formatted, cursor, locale))
+          +    }
+          +
+          +    @Test fun fourthDigitKeepsCursorAtEnd() = check("1234", 4, "1,234", 5)
+          +    @Test fun seventhDigitKeepsCursorAtEnd() = check("123,4567", 8, "1,234,567", 9)
+          +    @Test fun insertionInMiddlePreservesPosition() = check("1,2934", 4, "12,934", 4)
+          +    @Test fun removingGroupingPreservesPosition() = check("1,23", 4, "123", 3)
+          +    @Test fun decimalInputPreservesPosition() = check("1234.50", 6, "1,234.50", 7)
+          +    @Test fun germanGroupingPreservesPosition() = check("1234,50", 6, "1.234,50", 7, Locale.GERMANY)
+          +    @Test fun clearKeepsCursorAtZero() = check("", 0, "", 0)
+          +    @Test fun leadingZeroRemovalKeepsCursorAtEnd() = check("01234", 5, "1,234", 5)
+          +    @Test fun selectionEndpointsRemainAnchored() {
+          +        check("1234", 1, "1,234", 2)
+          +        check("1234", 3, "1,234", 4)
+          +    }
+          +}
+          CURSOR_FIX_PATCH
+          if git apply --check /tmp/cursor-fix.patch; then
+            git apply /tmp/cursor-fix.patch
+          else
+            git apply --reverse --check /tmp/cursor-fix.patch
+          fi
+      - name: Package complete modified source
+        run: tar --exclude=.git --exclude=.gradle --exclude=build -czf /tmp/currency-converter-source.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modified-source
+          path: /tmp/currency-converter-source.tar.gz
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android platform
+        run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+      - name: Test and build
+        run: ./gradlew testDebugUnitTest assembleRelease assembleDebug assembleDebugAndroidTest --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: currency-converter-build
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/androidTest/debug/*.apk
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+      - name: Enable KVM for emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test typing and cursor on Android
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.offlinecurrencyconverter.app.ui.components.InputCursorUiTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-test-reports
+          path: app/build/reports/androidTests/
