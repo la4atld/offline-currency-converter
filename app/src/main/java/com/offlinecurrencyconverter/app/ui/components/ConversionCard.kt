@@ -1,4 +1,5 @@
 package com.offlinecurrencyconverter.app.ui.components
+import androidx.compose.foundation.clickable
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -81,6 +82,8 @@ fun ConversionCard(
     lastSyncTime: Long?,
     multiCurrencyConversions: List<MultiCurrencyResult> = emptyList(),
     modifier: Modifier = Modifier,
+    refreshFailed: Boolean = false,
+    details: String? = null,
     detectionInfo: String? = null
 ) {
     var amountField by remember { mutableStateOf(TextFieldValue(amount, TextRange(amount.length))) }
@@ -116,11 +119,18 @@ fun ConversionCard(
                 )
             }
 
+            var showDetails by remember { mutableStateOf(false) }
+            if (showDetails && details != null) {
+                androidx.compose.material3.AlertDialog(onDismissRequest = { showDetails = false },
+                    title = { Text("Rate details") }, text = { Text(details) },
+                    confirmButton = { androidx.compose.material3.TextButton(onClick = { showDetails = false }) { Text("Close") } })
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.testTag("last_sync_info")
+                modifier = Modifier.testTag("last_sync_info").clickable(enabled = details != null) { showDetails = true }
             ) {
                 val syncColor = when {
+                    refreshFailed -> Color(0xFFF9A825)
                     lastSyncTime == null -> Color(0xFFD32F2F)
                     System.currentTimeMillis() - lastSyncTime < 24 * 60 * 60 * 1000 -> Color(0xFF2E7D32)
                     System.currentTimeMillis() - lastSyncTime < 48 * 60 * 60 * 1000 -> Color(0xFFF9A825)
@@ -131,7 +141,7 @@ fun ConversionCard(
                 }
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = formatLastSyncTimeComposable(lastSyncTime),
+                    text = (if (refreshFailed && lastSyncTime != null) "Using saved rate · " else "") + formatLastSyncTimeComposable(lastSyncTime),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -432,7 +442,12 @@ private fun formatLastSyncTimeComposable(timestamp: Long?): String {
     return when {
         timestamp == null -> stringResource(R.string.never_synced)
         else -> {
-            val now = System.currentTimeMillis()
+            val now by androidx.compose.runtime.produceState(System.currentTimeMillis(), timestamp) {
+                while (true) {
+                    kotlinx.coroutines.delay(60_000L)
+                    value = System.currentTimeMillis()
+                }
+            }
             val diff = now - timestamp
             when {
                 diff < 60_000 -> stringResource(R.string.last_synced_just_now)
