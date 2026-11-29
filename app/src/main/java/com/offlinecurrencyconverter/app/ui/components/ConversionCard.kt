@@ -86,7 +86,7 @@ fun ConversionCard(
     details: String? = null,
     detectionInfo: String? = null
 ) {
-    var amountField by remember { mutableStateOf(TextFieldValue(amount, TextRange(amount.length))) }
+    var amountField by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(amount, TextRange(amount.length))) }
     // Restore externally changed amounts (including clear) without resetting selection on edits.
     LaunchedEffect(amount) {
         if (amount != amountField.text) {
