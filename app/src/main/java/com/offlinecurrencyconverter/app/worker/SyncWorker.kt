@@ -25,6 +25,15 @@ class SyncWorker @AssistedInject constructor(
             val syncIntervalHours = preferencesManager.syncInterval.first()
             val syncIntervalMillis = syncIntervalHours * 60 * 60 * 1000
 
+            if (syncIntervalHours <= 0) return Result.success()
+            val quotes = com.offlinecurrencyconverter.app.data.PairQuotes(applicationContext.noBackupFilesDir)
+            if (quotes.usesTwelve()) {
+                val source = preferencesManager.sourceCurrency.first() ?: "USD"
+                val target = preferencesManager.targetCurrency.first() ?: "EUR"
+                if (source == target) return Result.success()
+                val quote = quotes.resolve("$source/$target", true, syncIntervalMillis)
+                return if (quote == null || quote.failed) Result.retry() else Result.success()
+            }
             val result = syncExchangeRatesUseCase(syncIntervalMillis)
             result.fold(
                 onSuccess = {

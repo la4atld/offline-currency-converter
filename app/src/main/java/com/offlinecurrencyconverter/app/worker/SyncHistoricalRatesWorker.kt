@@ -2,6 +2,7 @@ package com.offlinecurrencyconverter.app.worker
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.flow.first
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -14,10 +15,21 @@ import dagger.assisted.AssistedInject
 class SyncHistoricalRatesWorker @AssistedInject constructor(
     @Assisted context: Context,
     @Assisted params: WorkerParameters,
+    private val preferences: com.offlinecurrencyconverter.app.data.PreferencesManager,
     private val syncHistoricalRatesUseCase: SyncHistoricalRatesUseCase
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        val hours = preferences.syncInterval.first()
+        if (hours <= 0 || !preferences.historicalRatesChart.first()) return Result.success()
+        val quotes = com.offlinecurrencyconverter.app.data.PairQuotes(applicationContext.noBackupFilesDir)
+        if (quotes.usesTwelve()) {
+            val source = preferences.sourceCurrency.first() ?: "USD"
+            val target = preferences.targetCurrency.first() ?: "EUR"
+            if (source == target) return Result.success()
+            val history = quotes.history("$source/$target", true, hours * 3_600_000)
+            return if (history.failed) Result.retry() else Result.success()
+        }
         val result = syncHistoricalRatesUseCase()
         return result.fold(
             onSuccess = { Result.success() },
