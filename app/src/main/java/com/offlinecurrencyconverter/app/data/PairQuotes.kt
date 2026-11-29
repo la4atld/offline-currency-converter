@@ -6,7 +6,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -18,10 +18,11 @@ import okhttp3.Request
 
 data class PairQuote(val symbol: String, val rate: Double, val timestamp: Long, val fetched: Long) {
     fun fresh(now: Long) = now >= fetched && now - fetched < 300_000
-    val displayTime: String get() = FORMAT.format(Instant.ofEpochSecond(timestamp))
+    val displayTime: String get() = localTime(timestamp * 1000)
 
     companion object {
-        private val FORMAT = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC)
+        fun localTime(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
+            DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss O", java.util.Locale.ENGLISH).withZone(zone).format(Instant.ofEpochMilli(millis))
 
         fun parse(body: String, symbol: String, fetched: Long): PairQuote? = runCatching {
             val json = JsonParser.parseString(body).asJsonObject
@@ -34,7 +35,7 @@ data class PairQuote(val symbol: String, val rate: Double, val timestamp: Long, 
     }
 }
 
-data class SelectedQuote(val quote: PairQuote, val cached: Boolean)
+data class SelectedQuote(val quote: PairQuote, val cached: Boolean, val failed: Boolean = false)
 
 class PairQuotes(
     private val directory: File,
@@ -43,12 +44,17 @@ class PairQuotes(
 ) {
     private val keyFile = File(directory, "twelve-data-key")
     fun key() = if (keyFile.exists()) keyFile.readText() else ""
+    private val selection = File(directory, "rate-provider")
+    fun usesTwelve(): Boolean = key().isNotEmpty() && (!selection.exists() || selection.readText() == "twelve")
+    fun selectTwelve(enabled: Boolean) = replace(selection, if (enabled && key().isNotEmpty()) "twelve" else "frankfurter")
+
     fun saveKey(value: String) {
+        if (value.isBlank() || key().isEmpty()) selectTwelve(false)
         if (value.isBlank()) Files.deleteIfExists(keyFile.toPath())
         else replace(keyFile, value.trim())
     }
 
-    suspend fun resolve(symbol: String, allowNetwork: Boolean): SelectedQuote? = withContext(Dispatchers.IO) {
+    suspend fun resolve(symbol: String, allowNetwork: Boolean, interval: Long = 300_000, force: Boolean = false): SelectedQuote? = withContext(Dispatchers.IO) {
         if (!PAIR.matches(symbol) || symbol.substringBefore('/') == symbol.substringAfter('/')) return@withContext null
         // A pair lock also coalesces simultaneous requests from two converter screens.
         val lock = synchronized(locks) { locks.getOrPut(symbol) { Mutex() } }
@@ -58,7 +64,8 @@ class PairQuotes(
                 val (received, body) = file.readText().split('\n', limit = 2)
                 PairQuote.parse(body, symbol, received.toLong())
             }.getOrNull()
-            if (allowNetwork && cached?.fresh(now()) != true) {
+            val refresh = allowNetwork && (force || cached == null || now() - cached.fetched !in 0L until maxOf(interval, 300_000L))
+            if (refresh) {
                 try {
                     val key = key()
                     if (key.isNotEmpty() && key.all { it.code in 33..126 }) {
@@ -75,7 +82,38 @@ class PairQuotes(
                     // Keep the last successful quote through transient network and disk failures.
                 }
             }
-            cached?.let { SelectedQuote(it, true) }
+            cached?.let { SelectedQuote(it, true, refresh) }
+        }
+    }
+
+    data class History(val points: List<Pair<String, Double>>, val failed: Boolean = false)
+
+    suspend fun history(symbol: String, allowNetwork: Boolean, interval: Long, force: Boolean = false): History = withContext(Dispatchers.IO) {
+        if (!PAIR.matches(symbol) || symbol.substringBefore('/') == symbol.substringAfter('/')) return@withContext History(emptyList())
+        val lock = synchronized(locks) { locks.getOrPut("history-$symbol") { Mutex() } }
+        lock.withLock {
+            val file = File(directory, "history-" + symbol.replace('/', '-'))
+            val cached = runCatching {
+                val lines = file.readLines()
+                lines.first().toLong() to lines.drop(1).map {
+                    it.substringBefore(' ') to it.substringAfter(' ').toDouble()
+                }
+            }.getOrNull()
+            if (!allowNetwork || (!force && cached != null && now() - cached.first in 0L until maxOf(interval, 300_000L))) {
+                return@withLock History(cached?.second.orEmpty())
+            }
+            val points = runCatching {
+                val url = "https://api.twelvedata.com/time_series".toHttpUrl().newBuilder()
+                    .addQueryParameter("symbol", symbol).addQueryParameter("interval", "1day")
+                    .addQueryParameter("outputsize", "91").addQueryParameter("timezone", "UTC").build()
+                val request = Request.Builder().url(url).header("Authorization", "apikey ${key()}").build()
+                val body = client.newCall(request).execute().use { check(it.isSuccessful); it.body.string() }
+                parseHistory(body, symbol)
+            }.getOrNull()
+            if (points == null) History(cached?.second.orEmpty(), true) else {
+                replace(file, now().toString() + "\n" + points.joinToString("\n") { "${it.first} ${it.second}" })
+                History(points)
+            }
         }
     }
 
@@ -90,6 +128,19 @@ class PairQuotes(
     }
 
     companion object {
+        fun parseHistory(body: String, symbol: String): List<Pair<String, Double>> {
+            val json = JsonParser.parseString(body).asJsonObject
+            require(json.getAsJsonObject("meta").get("symbol").asString == symbol)
+            val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
+            return json.getAsJsonArray("values").map {
+                val row = it.asJsonObject
+                val date = java.time.LocalDate.parse(row.get("datetime").asString)
+                val close = row.get("close").asDouble
+                require(close.isFinite() && close > 0)
+                date to close
+            }.filter { it.first < today }.sortedBy { it.first }.takeLast(90)
+                .map { it.first.toString() to it.second }.also { require(it.isNotEmpty()) }
+        }
         private val PAIR = Regex("[A-Z]{3}/[A-Z]{3}")
         private val locks = mutableMapOf<String, Mutex>()
     }
