@@ -1,6 +1,9 @@
 package com.offlinecurrencyconverter.app.domain.usecase
 
 import com.offlinecurrencyconverter.app.domain.repository.ExchangeRateRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -16,6 +19,7 @@ class SyncExchangeRatesUseCaseTest {
     private lateinit var exchangeRateRepository: ExchangeRateRepository
     private lateinit var syncExchangeRatesUseCase: SyncExchangeRatesUseCase
 
+    private val store = mockk<com.offlinecurrencyconverter.app.data.PairQuotes>(relaxed = true)
     private val syncIntervalMillis = 24 * 60 * 60 * 1000L
 
     @Before
@@ -29,7 +33,7 @@ class SyncExchangeRatesUseCaseTest {
         val lastUpdateTime = System.currentTimeMillis() - (60 * 60 * 1000L)
         coEvery { exchangeRateRepository.getLastUpdateTime() } returns lastUpdateTime
 
-        val result = syncExchangeRatesUseCase(syncIntervalMillis)
+        val result = syncExchangeRatesUseCase.refresh(store, "GBP/JPY", syncIntervalMillis)
 
         assertTrue(result.isSuccess)
         coVerify(exactly = 0) { exchangeRateRepository.fetchLatestRates(any(), any()) }
@@ -45,7 +49,7 @@ class SyncExchangeRatesUseCaseTest {
             )
         } returns Result.success(Unit)
 
-        val result = syncExchangeRatesUseCase(syncIntervalMillis)
+        val result = syncExchangeRatesUseCase.refresh(store, "GBP/JPY", syncIntervalMillis)
 
         assertTrue(result.isSuccess)
         coVerify {
@@ -62,7 +66,7 @@ class SyncExchangeRatesUseCaseTest {
         coEvery { exchangeRateRepository.getLastUpdateTime() } returns lastUpdateTime
         coEvery { exchangeRateRepository.fetchLatestRates(any(), any()) } returns Result.success(Unit)
 
-        val result = syncExchangeRatesUseCase(syncIntervalMillis)
+        val result = syncExchangeRatesUseCase.refresh(store, "GBP/JPY", syncIntervalMillis)
 
         assertTrue(result.isSuccess)
         coVerify(exactly = 1) { exchangeRateRepository.fetchLatestRates(any(), any()) }
@@ -73,7 +77,7 @@ class SyncExchangeRatesUseCaseTest {
         val lastUpdateTime = System.currentTimeMillis() + (60 * 60 * 1000L)
         coEvery { exchangeRateRepository.getLastUpdateTime() } returns lastUpdateTime
 
-        val result = syncExchangeRatesUseCase(syncIntervalMillis)
+        val result = syncExchangeRatesUseCase.refresh(store, "GBP/JPY", syncIntervalMillis)
 
         assertTrue(result.isSuccess)
         coVerify(exactly = 0) { exchangeRateRepository.fetchLatestRates(any(), any()) }
@@ -86,7 +90,7 @@ class SyncExchangeRatesUseCaseTest {
             exchangeRateRepository.fetchLatestRates(any(), any())
         } returns Result.failure(Exception("Network error"))
 
-        val result = syncExchangeRatesUseCase(syncIntervalMillis)
+        val result = syncExchangeRatesUseCase.refresh(store, "GBP/JPY", syncIntervalMillis)
 
         assertTrue(result.isFailure)
         assertEquals("Network error", result.exceptionOrNull()?.message)
@@ -101,7 +105,7 @@ class SyncExchangeRatesUseCaseTest {
             )
         } returns Result.success(Unit)
 
-        val result = syncExchangeRatesUseCase.forceSync()
+        val result = syncExchangeRatesUseCase.refresh(store, "GBP/JPY")
 
         assertTrue(result.isSuccess)
         coVerify {
@@ -110,6 +114,24 @@ class SyncExchangeRatesUseCaseTest {
                 targetCurrencies = emptyList()
             )
         }
+    }
+
+    @Test
+    fun `concurrent manual refreshes share the full Frankfurter batch`() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        coEvery { exchangeRateRepository.fetchLatestRates("EUR", emptyList()) } coAnswers {
+            started.complete(Unit)
+            finish.await()
+            Result.success(Unit)
+        }
+        val first = async { syncExchangeRatesUseCase.refresh(store, "GBP/JPY") }
+        started.await()
+        val second = async(start = CoroutineStart.UNDISPATCHED) { syncExchangeRatesUseCase.refresh(store, "JPY/GBP") }
+        finish.complete(Unit)
+        assertTrue(first.await().isSuccess)
+        assertTrue(second.await().isSuccess)
+        coVerify(exactly = 1) { exchangeRateRepository.fetchLatestRates("EUR", emptyList()) }
     }
 
     @Test

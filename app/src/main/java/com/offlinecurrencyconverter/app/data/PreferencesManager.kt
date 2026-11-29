@@ -19,10 +19,11 @@ import javax.inject.Singleton
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "currency_prefs")
 
 @Singleton
-class PreferencesManager @Inject constructor(
-    @ApplicationContext private val context: Context
+class PreferencesManager internal constructor(
+    private val context: Context,
+    private val dataStore: DataStore<Preferences>
 ) {
-    private val dataStore = context.dataStore
+    @Inject constructor(@ApplicationContext context: Context) : this(context, context.dataStore)
 
     private object Keys {
         val SOURCE_CURRENCY = stringPreferencesKey("source_currency")

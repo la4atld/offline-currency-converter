@@ -1,5 +1,6 @@
 package com.offlinecurrencyconverter.app.ui.convert
 
+import kotlinx.coroutines.launch
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.offlinecurrencyconverter.app.ui.components.rememberPairQuotes
+import com.offlinecurrencyconverter.app.data.PairQuotes
 import com.offlinecurrencyconverter.app.R
 import com.offlinecurrencyconverter.app.ui.components.ConversionCard
 import com.offlinecurrencyconverter.app.ui.components.CurrencyPickerBottomSheet
@@ -58,63 +61,59 @@ import com.offlinecurrencyconverter.app.ui.components.RecentConversionItem
 @Composable
 fun ConvertScreen(
     onNavigateToSettings: () -> Unit = {},
-    viewModel: ConvertViewModel = hiltViewModel()
+    viewModel: ConvertViewModel = hiltViewModel(),
+    quotes: PairQuotes = rememberPairQuotes()
 ) {
     val uiState by viewModel.uiState.collectAsState()
-    val directory = androidx.compose.ui.platform.LocalContext.current.noBackupFilesDir
-    val quotes = remember(directory) { com.offlinecurrencyconverter.app.data.PairQuotes(directory) }
     val source = uiState.sourceCurrency?.code
     val target = uiState.targetCurrency?.code
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    val twelve = remember(directory) { quotes.usesTwelve() }
+    val twelve = remember(quotes) { quotes.usesTwelve() }
     val hours by viewModel.syncHours.collectAsState(initial = -1L)
     val pair = "$source/$target"
-    var request by remember(pair) { mutableStateOf(0) }
-    var handled by remember(pair) { mutableStateOf(0) }
-    var selected by remember(pair, twelve) { mutableStateOf<com.offlinecurrencyconverter.app.data.SelectedQuote?>(null) }
-    var daily by remember(pair, twelve) { mutableStateOf(com.offlinecurrencyconverter.app.data.PairQuotes.History(emptyList())) }
-    var busy by remember(pair) { mutableStateOf(false) }
-    var frank by remember(pair) { mutableStateOf<com.offlinecurrencyconverter.app.domain.model.ExchangeRate?>(null) }
-    LaunchedEffect(source, target, twelve, uiState.lastSyncTime, uiState.isRefreshing) {
-        if (!twelve && source != null && target != null) {
-            frank = viewModel.storedRate(source, target)
-            viewModel.acceptQuote(pair, null)
-        }
-    }
-    LaunchedEffect(pair, request, hours, lifecycle, uiState.historicalRatesChart) {
+    var rate by remember(pair, twelve) { mutableStateOf<DisplayedRate?>(null) }
+    var daily by remember(pair, twelve) { mutableStateOf(PairQuotes.History(emptyList())) }
+    var busy by remember(pair, twelve) { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    LaunchedEffect(source, target, twelve, quotes) {
         viewModel.useProvider(twelve, quotes)
-        if (source == null || target == null || hours < 0) return@LaunchedEffect
-        if (!twelve || source == target) {
-            viewModel.acceptQuote(pair, null)
-            return@LaunchedEffect
-        }
-        val interval = hours * 3_600_000
-        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            selected = quotes.resolve(pair, false)
-            viewModel.acceptQuote(pair, selected)
-            if (uiState.historicalRatesChart) daily = quotes.history(pair, false, interval)
-            do {
-                val force = handled != request
-                handled = request
-                if (force || hours > 0) {
-                    busy = true
-                    try {
-                        selected = quotes.resolve(pair, true, interval, force)
-                        viewModel.acceptQuote(pair, selected)
-                        if (uiState.historicalRatesChart) daily = quotes.history(pair, true, interval, force)
-                    } finally { busy = false }
-                }
-                if (hours > 0) {
-                    val age = selected?.quote?.let { System.currentTimeMillis() - it.fetched } ?: interval
-                    kotlinx.coroutines.delay(if (age in 0L until interval) interval - age else interval)
-                }
-            } while (hours > 0)
+        if (source != null && target != null) {
+            viewModel.observeSelectedRate(source, target, twelve, quotes).collect {
+                rate = it
+                viewModel.acceptQuote(pair, it?.pairQuote)
+            }
         }
     }
-    val sync: () -> Unit = { if (twelve) request++ else viewModel.refresh() }
+    val interval = hours * 3_600_000
+    LaunchedEffect(pair, twelve, hours, lifecycle, uiState.historicalRatesChart) {
+        if (!twelve || source == null || target == null || source == target || hours < 0) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            if (uiState.historicalRatesChart) daily = quotes.history(pair, false, interval)
+            while (hours > 0) {
+                viewModel.refreshRate(quotes, pair, interval)
+                val fetchedAt = quotes.resolve(pair, false)?.quote?.fetched
+                if (uiState.historicalRatesChart) daily = quotes.history(pair, true, interval)
+                val age = fetchedAt?.let { System.currentTimeMillis() - it } ?: interval
+                kotlinx.coroutines.delay(if (age in 0L until interval) interval - age else interval)
+            }
+        }
+    }
+    val sync: () -> Unit = {
+        if (!busy && source != null && target != null) {
+            busy = true
+            scope.launch {
+                val result = try { viewModel.refreshRate(quotes, pair) } finally { busy = false }
+                if (result.isSuccess && uiState.historicalRatesChart) {
+                    if (twelve) daily = quotes.history(pair, true, interval, force = true)
+                    else viewModel.refreshFrankHistory()
+                }
+            }
+        }
+    }
     val provider = if (twelve) "Twelve Data" else "Frankfurter"
-    val fetched = if (twelve) selected?.quote?.fetched else frank?.lastUpdated
-    val quoted = if (twelve) selected?.quote?.displayTime else frank?.rateDate
+    val fetched = rate?.fetched
+    val quoted = rate?.quoted
     val chart = if (twelve) daily.points.takeLast(uiState.selectedDateRange)
         else uiState.filteredHistoricalRates.filter { it.baseCurrency == source && it.targetCurrency == target }.map { it.date to it.rate }
     val amount by viewModel.amount.collectAsState()
@@ -124,9 +123,6 @@ fun ConvertScreen(
     var showSourceCurrencyPicker by remember { mutableStateOf(false) }
     var showTargetCurrencyPicker by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        viewModel.refreshLastSyncTime()
-    }
 
     if (uiState.currenciesError != null && currencies.isEmpty()) {
         Box(
@@ -163,12 +159,13 @@ fun ConvertScreen(
         }
     } else {
         val pullRefreshState = rememberPullRefreshState(
-            refreshing = uiState.isRefreshing || busy,
+            refreshing = busy,
             onRefresh = sync
         )
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .testTag("converter_refresh")
                 .pullRefresh(pullRefreshState)
         ) {
             LazyColumn(
@@ -213,7 +210,7 @@ fun ConvertScreen(
                         conversionResult = uiState.conversionResult,
                         error = uiState.error,
                         lastSyncTime = fetched,
-                        refreshFailed = if (twelve) selected?.failed == true else quotes.frankFailed(),
+                        refreshFailed = rate?.failed == true,
                         details = "$provider · $pair\nQuote: ${quoted ?: "Unavailable"}\nFetched: ${fetched?.let { com.offlinecurrencyconverter.app.data.PairQuote.localTime(it) } ?: "Never"}",
                         multiCurrencyConversions = uiState.multiCurrencyConversions
                     )
@@ -312,7 +309,7 @@ fun ConvertScreen(
             }
 
             PullRefreshIndicator(
-                refreshing = uiState.isRefreshing || busy,
+                refreshing = busy,
                 state = pullRefreshState,
                 modifier = Modifier.align(Alignment.TopCenter)
             )

@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.offlinecurrencyconverter.app.BuildConfig
+import com.offlinecurrencyconverter.app.ui.components.rememberPairQuotes
+import com.offlinecurrencyconverter.app.data.PairQuotes
 import com.offlinecurrencyconverter.app.R
 import com.offlinecurrencyconverter.app.ui.components.CurrencyPickerBottomSheet
 
@@ -64,12 +66,11 @@ import com.offlinecurrencyconverter.app.ui.components.CurrencyPickerBottomSheet
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit = {},
-    viewModel: SettingsViewModel = hiltViewModel()
+    viewModel: SettingsViewModel = hiltViewModel(),
+    quotes: PairQuotes = rememberPairQuotes()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val currencies by viewModel.currencies.collectAsState()
-    val directory = androidx.compose.ui.platform.LocalContext.current.noBackupFilesDir
-    val quotes = remember(directory) { com.offlinecurrencyconverter.app.data.PairQuotes(directory) }
     var twelve by remember { mutableStateOf(quotes.usesTwelve()) }
     var showFavoritesPicker by remember { mutableStateOf(false) }
 
@@ -120,7 +121,7 @@ fun SettingsScreen(
                     syncInterval = uiState.syncInterval,
                     onSyncIntervalChange = viewModel::onSyncIntervalChange,
                     isSyncing = uiState.isSyncing,
-                    onSyncNow = { viewModel.syncNow(if (twelve) quotes else null, quotes) },
+                    onSyncNow = { viewModel.syncNow(quotes) },
                     quotes = quotes, twelve = twelve, onSelect = {
                         quotes.selectTwelve(it)
                         twelve = quotes.usesTwelve()

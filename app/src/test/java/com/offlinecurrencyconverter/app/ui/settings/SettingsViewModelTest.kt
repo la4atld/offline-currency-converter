@@ -38,6 +38,7 @@ class SettingsViewModelTest {
     private lateinit var preferencesManager: PreferencesManager
     private lateinit var syncScheduler: SyncScheduler
     private lateinit var currencyRepository: CurrencyRepository
+    private val store = mockk<com.offlinecurrencyconverter.app.data.PairQuotes>(relaxed = true)
     private lateinit var viewModel: SettingsViewModel
 
     private val testDispatcher = StandardTestDispatcher()
@@ -54,8 +55,10 @@ class SettingsViewModelTest {
 
         coEvery { exchangeRateRepository.getLastUpdateTime() } returns null
         every { exchangeRateRepository.getOfflineAvailableRates() } returns flowOf(emptyList())
+        every { preferencesManager.sourceCurrency } returns flowOf("USD")
+        every { preferencesManager.targetCurrency } returns flowOf("EUR")
         every { preferencesManager.syncInterval } returns flowOf(24L)
-        coEvery { syncExchangeRatesUseCase.forceSync() } returns Result.success(Unit)
+        coEvery { syncExchangeRatesUseCase.refresh(store, "USD/EUR") } returns Result.success(Unit)
 
         viewModel = SettingsViewModel(
             exchangeRateRepository,
@@ -92,9 +95,9 @@ class SettingsViewModelTest {
 
     @Test
     fun `syncNow triggers sync successfully`() = runTest {
-        coEvery { syncExchangeRatesUseCase.forceSync() } returns Result.success(Unit)
+        coEvery { syncExchangeRatesUseCase.refresh(store, "USD/EUR") } returns Result.success(Unit)
 
-        viewModel.syncNow()
+        viewModel.syncNow(store)
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value.syncSuccess)
@@ -104,9 +107,9 @@ class SettingsViewModelTest {
 
     @Test
     fun `syncNow handles failure`() = runTest {
-        coEvery { syncExchangeRatesUseCase.forceSync() } returns Result.failure(Exception("Network error"))
+        coEvery { syncExchangeRatesUseCase.refresh(store, "USD/EUR") } returns Result.failure(Exception("Network error"))
 
-        viewModel.syncNow()
+        viewModel.syncNow(store)
         testDispatcher.scheduler.advanceUntilIdle()
 
         assertFalse(viewModel.uiState.value.syncSuccess)
@@ -116,10 +119,10 @@ class SettingsViewModelTest {
 
     @Test
     fun `syncNow triggers historical sync on success`() = runTest {
-        coEvery { syncExchangeRatesUseCase.forceSync() } returns Result.success(Unit)
+        coEvery { syncExchangeRatesUseCase.refresh(store, "USD/EUR") } returns Result.success(Unit)
         coEvery { syncHistoricalRatesUseCase() } returns Result.success(Unit)
 
-        viewModel.syncNow()
+        viewModel.syncNow(store)
         testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 1) { syncHistoricalRatesUseCase() }
@@ -127,9 +130,9 @@ class SettingsViewModelTest {
 
     @Test
     fun `syncNow skips historical sync on failure`() = runTest {
-        coEvery { syncExchangeRatesUseCase.forceSync() } returns Result.failure(Exception("Network error"))
+        coEvery { syncExchangeRatesUseCase.refresh(store, "USD/EUR") } returns Result.failure(Exception("Network error"))
 
-        viewModel.syncNow()
+        viewModel.syncNow(store)
         testDispatcher.scheduler.advanceUntilIdle()
 
         coVerify(exactly = 0) { syncHistoricalRatesUseCase() }
@@ -137,9 +140,9 @@ class SettingsViewModelTest {
 
     @Test
     fun `clearSyncStatus clears error and success`() = runTest {
-        coEvery { syncExchangeRatesUseCase.forceSync() } returns Result.failure(Exception("Error"))
+        coEvery { syncExchangeRatesUseCase.refresh(store, "USD/EUR") } returns Result.failure(Exception("Error"))
 
-        viewModel.syncNow()
+        viewModel.syncNow(store)
         testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.clearSyncStatus()

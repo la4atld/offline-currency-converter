@@ -1,6 +1,7 @@
 package com.offlinecurrencyconverter.app.ui.convert
 
-import android.util.Log
+import com.offlinecurrencyconverter.app.domain.usecase.SyncExchangeRatesUseCase
+import com.offlinecurrencyconverter.app.data.PairQuotes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.offlinecurrencyconverter.app.data.CurrencyInitializer
@@ -8,7 +9,7 @@ import com.offlinecurrencyconverter.app.data.PreferencesManager
 import com.offlinecurrencyconverter.app.data.local.entity.HistoricalRateEntity
 import com.offlinecurrencyconverter.app.domain.model.ConversionResult
 import com.offlinecurrencyconverter.app.domain.model.Currency
-import com.offlinecurrencyconverter.app.domain.model.ExchangeRate
+import com.offlinecurrencyconverter.app.data.SelectedQuote
 import com.offlinecurrencyconverter.app.domain.repository.CurrencyRepository
 import com.offlinecurrencyconverter.app.domain.repository.ExchangeRateRepository
 import com.offlinecurrencyconverter.app.domain.repository.HistoricalRateRepository
@@ -23,12 +24,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.offlinecurrencyconverter.app.ui.components.NumberFormatter
 import java.util.Locale
+
+data class DisplayedRate(
+    val fetched: Long,
+    val quoted: String?,
+    val failed: Boolean,
+    val pairQuote: SelectedQuote? = null
+)
 
 data class MultiCurrencyResult(
     val currency: Currency,
@@ -43,7 +53,6 @@ data class ConvertUiState(
     val error: String? = null,
     val isCurrenciesLoading: Boolean = true,
     val currenciesError: String? = null,
-    val isRefreshing: Boolean = false,
     val lastSyncTime: Long? = null,
     val recentCurrencies: List<Currency> = emptyList(),
     val historicalRates: List<HistoricalRateEntity> = emptyList(),
@@ -64,7 +73,8 @@ class ConvertViewModel @Inject constructor(
     private val exchangeRateRepository: ExchangeRateRepository,
     private val historicalRateRepository: HistoricalRateRepository,
     private val preferencesManager: PreferencesManager,
-    private val currencyInitializer: CurrencyInitializer
+    private val currencyInitializer: CurrencyInitializer,
+    private val rateSync: SyncExchangeRatesUseCase = SyncExchangeRatesUseCase(exchangeRateRepository)
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ConvertUiState())
@@ -83,6 +93,7 @@ class ConvertViewModel @Inject constructor(
     val recentCurrencies: StateFlow<List<Currency>> = _recentCurrencies.asStateFlow()
 
     private var historicalRatesJob: Job? = null
+    private var conversionJob: Job? = null
 
     init {
         loadSavedCurrencies()
@@ -264,37 +275,27 @@ class ConvertViewModel @Inject constructor(
         }
     }
 
-    fun refreshLastSyncTime() {
-        loadLastSyncTime()
-    }
-
-    fun refresh() {
-        viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(isRefreshing = true)
-            val result = exchangeRateRepository.fetchLatestRates(
-                baseCurrency = "EUR",
-                targetCurrencies = emptyList()
-            )
-            quoteStore?.markFrankResult(result.isSuccess)
-            if (result.isSuccess) {
-                exchangeRateRepository.fetchAndStoreHistoricalRates().onFailure {
-                    Log.w(TAG, "Historical sync failed after refresh: ${it.message}")
+    fun observeSelectedRate(source: String, target: String, twelve: Boolean, store: PairQuotes) =
+        if (twelve) {
+            rateSync.changes.map {
+                store.resolve("$source/$target", false)?.let {
+                    DisplayedRate(it.quote.fetched, it.quote.displayTime, it.failed, it)
                 }
             }
-            result.fold(
-                onSuccess = {
-                    val lastSync = exchangeRateRepository.getLastUpdateTime()
-                    _uiState.value = _uiState.value.copy(
-                        isRefreshing = false,
-                        lastSyncTime = lastSync
-                    )
-                },
-                onFailure = {
-                    _uiState.value = _uiState.value.copy(isRefreshing = false)
+        } else {
+            // ExchangeRate equality is pair identity. Project the persisted fetch metadata
+            // before putting it into Compose state, even when both currency legs are unchanged.
+            exchangeRateRepository.getRatesForCurrency("EUR").combine(rateSync.changes) { _, _ ->
+                exchangeRateRepository.getRate(source, target)?.let {
+                    DisplayedRate(it.lastUpdated, it.rateDate, store.frankFailed())
                 }
-            )
+            }
         }
-    }
+
+    suspend fun refreshRate(store: PairQuotes, symbol: String, interval: Long? = null) =
+        rateSync.refresh(store, symbol, interval)
+
+    suspend fun refreshFrankHistory() = exchangeRateRepository.fetchAndStoreHistoricalRates()
 
     fun onAmountChange(newAmount: String) {
         val locale = Locale.getDefault()
@@ -410,7 +411,6 @@ class ConvertViewModel @Inject constructor(
     }
 
     val syncHours get() = preferencesManager.syncInterval
-    suspend fun storedRate(source: String, target: String) = exchangeRateRepository.getRate(source, target)
     private var twelveMode = false
 
     private var quoteStore: com.offlinecurrencyconverter.app.data.PairQuotes? = null
@@ -423,7 +423,8 @@ class ConvertViewModel @Inject constructor(
     }
 
     private fun performConversion(amount: Double, source: Currency, target: Currency) {
-        viewModelScope.launch {
+        conversionJob?.cancel()
+        conversionJob = viewModelScope.launch {
             val quote = _uiState.value.quote?.quote?.takeIf { it.symbol == "${source.code}/${target.code}" }
             val twelve = twelveMode
             val result = if (twelve && quote == null && source.code != target.code) {
@@ -512,7 +513,4 @@ class ConvertViewModel @Inject constructor(
         }
     }
 
-    companion object {
-        private const val TAG = "ConvertViewModel"
-    }
 }
