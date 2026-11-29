@@ -21,7 +21,9 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -47,7 +49,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -58,8 +59,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.offlinecurrencyconverter.app.BuildConfig
 import com.offlinecurrencyconverter.app.R
 import com.offlinecurrencyconverter.app.ui.components.CurrencyPickerBottomSheet
-import java.text.SimpleDateFormat
-import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterialApi::class)
 @Composable
@@ -120,7 +119,6 @@ fun SettingsScreen(
                 SyncSection(
                     syncInterval = uiState.syncInterval,
                     onSyncIntervalChange = viewModel::onSyncIntervalChange,
-                    lastSyncTime = uiState.lastSyncTime,
                     isSyncing = uiState.isSyncing,
                     onSyncNow = { viewModel.syncNow(if (twelve) quotes else null) },
                     quotes = quotes, twelve = twelve, onSelect = {
@@ -190,7 +188,6 @@ private fun SyncSection(
     onSelect: (Boolean) -> Unit,
     syncInterval: SyncInterval,
     onSyncIntervalChange: (SyncInterval) -> Unit,
-    lastSyncTime: Long?,
     isSyncing: Boolean,
     onSyncNow: () -> Unit,
     syncError: String? = null,
@@ -229,16 +226,13 @@ private fun SyncSection(
             var saved by remember { mutableStateOf(quotes.key()) }
             var draft by remember { mutableStateOf(saved) }
             var visible by remember { mutableStateOf(false) }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                FilterChip(selected = !twelve, onClick = { onSelect(false) },
-                    label = { Text("Frankfurter") },
-                    leadingIcon = if (!twelve) {{ Icon(Icons.Default.Check, null) }} else null)
-                FilterChip(selected = twelve, enabled = saved.isNotEmpty(), onClick = { onSelect(true) },
-                    label = { Text("Twelve Data") }, leadingIcon = when {
-                        saved.isEmpty() -> {{ Icon(Icons.Default.Lock, null) }}
-                        twelve -> {{ Icon(Icons.Default.Check, null) }}
-                        else -> null
-                    })
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SegmentedButton(selected = !twelve, onClick = { onSelect(false) },
+                    shape = SegmentedButtonDefaults.itemShape(0, 2)) { Text("Frankfurter") }
+                SegmentedButton(selected = twelve, enabled = saved.isNotEmpty(), onClick = { onSelect(true) },
+                    shape = SegmentedButtonDefaults.itemShape(1, 2),
+                    icon = { if (saved.isEmpty()) Icon(Icons.Default.Lock, "Key required")
+                        else if (twelve) Icon(Icons.Default.Check, null) }) { Text("Twelve Data") }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(value = draft, onValueChange = { draft = it }, singleLine = true,
@@ -591,24 +585,6 @@ private fun FavoritesSection(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-    }
-}
-
-@Composable
-private fun formatSyncStatus(lastSyncTime: Long?): String {
-    return when {
-        lastSyncTime == null -> stringResource(R.string.never_synced)
-        else -> {
-            val now = System.currentTimeMillis()
-            val diff = now - lastSyncTime
-            val dateStr = SimpleDateFormat("MMM dd, HH:mm", LocalLocale.current.platformLocale).format(Date(lastSyncTime))
-            
-            when {
-                diff < 60_000 -> stringResource(R.string.last_synced_just_now)
-                diff < 3600_000 -> stringResource(R.string.last_synced_minutes, (diff / 60_000).toInt())
-                else -> stringResource(R.string.last_synced_date, dateStr)
-            }
         }
     }
 }
