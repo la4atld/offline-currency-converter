@@ -1,7 +1,7 @@
 name: Build and test APK
 on:
   push:
-    branches: [main, twelve-data]
+    branches: [main, twelve-data, provider-settings]
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,7 +40,7 @@ jobs:
         run: |
           tool="$ANDROID_HOME/build-tools/37.0.0"
           "$tool/aapt" dump badging app/build/outputs/apk/release/*.apk > /tmp/manifest.txt
-          grep -F "package: name='com.offlinecurrencyconverter.app' versionCode='14' versionName='0.8.4'" /tmp/manifest.txt
+          grep -F "package: name='com.offlinecurrencyconverter.app' versionCode='15' versionName='0.8.5'" /tmp/manifest.txt
           grep -Fx "application-label:'Offline Currency Converter'" /tmp/manifest.txt
           cp "$tool/lib/apksigner.jar" /tmp/apksigner.jar
       - uses: actions/upload-artifact@v4
@@ -79,42 +79,3 @@ jobs:
         with:
           name: android-test-reports
           path: app/build/reports/androidTests/
-  signed-upgrade:
-    # GitHub only exposes draft releases to identities with push access.
-    permissions:
-      contents: write
-    if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Verify signed update from previous release'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Enable emulator acceleration
-        run: sudo chmod a+rw /dev/kvm
-      - name: Download signed APKs for update-install verification
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p /tmp/upgrade/{before,after}
-          gh release download v0.8.3-cursorfix.2 -p '*.apk' -D /tmp/upgrade/before
-          asset=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.name == "Offline Currency Converter 0.8.4") | .assets[] | select(.name == "currency-converter-0.8.4.apk") | .id')
-          test -n "$asset" || { echo "Draft APK was not visible to the workflow"; exit 1; }
-          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H 'Accept: application/octet-stream' > /tmp/upgrade/after/update.apk
-          echo 'b5244017cc47ac6b365f77f632124a63ae6c04a53cef9073c88a0b922dc48eb0  /tmp/upgrade/after/update.apk' | sha256sum -c
-          echo "5e2643cf0eff85d05e72a1ea15159758dc3b3ed2e53c54021bacef6dc1e0f3af  $(ls /tmp/upgrade/before/*.apk)" | sha256sum -c
-          for apk in /tmp/upgrade/*/*.apk; do
-            "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)" verify --print-certs "$apk" > /tmp/cert.txt
-            grep -F 'certificate SHA-256 digest: 9dfc8657bbb3906513d8172899e25e1ce685d9c26e6df62126f5eb807434b9e8' /tmp/cert.txt
-          done
-      - name: Exercise signed upgrade on Android
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          arch: x86_64
-          profile: pixel_2
-          disable-animations: true
-          script: |
-            adb install /tmp/upgrade/before/*.apk
-            adb shell dumpsys package com.offlinecurrencyconverter.app | grep 'versionCode=13 '
-            adb shell am start -W -n com.offlinecurrencyconverter.app/.MainActivity
-            adb install -r /tmp/upgrade/after/*.apk
-            adb shell dumpsys package com.offlinecurrencyconverter.app | grep 'versionCode=14 '
-            adb shell am start -W -n com.offlinecurrencyconverter.app/.MainActivity
