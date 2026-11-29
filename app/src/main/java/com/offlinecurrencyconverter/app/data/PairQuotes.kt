@@ -60,6 +60,7 @@ class PairQuotes(
         val lock = synchronized(locks) { locks.getOrPut(symbol) { Mutex() } }
         lock.withLock {
             val file = File(directory, "quote-" + symbol.replace('/', '-'))
+            val failed = File(directory, file.name + "-failed")
             val cached = runCatching {
                 val (received, body) = file.readText().split('\n', limit = 2)
                 PairQuote.parse(body, symbol, received.toLong())
@@ -75,6 +76,7 @@ class PairQuotes(
                         if (quote != null) {
                             val clean = """{"symbol":"$symbol","rate":${quote.rate},"timestamp":${quote.timestamp}}"""
                             replace(file, "$received\n$clean")
+                            failed.delete()
                             return@withLock SelectedQuote(quote, false)
                         }
                     }
@@ -82,7 +84,8 @@ class PairQuotes(
                     // Keep the last successful quote through transient network and disk failures.
                 }
             }
-            cached?.let { SelectedQuote(it, true, refresh) }
+            if (refresh && cached != null) failed.createNewFile()
+            cached?.let { SelectedQuote(it, true, failed.exists()) }
         }
     }
 
@@ -115,6 +118,12 @@ class PairQuotes(
                 History(points)
             }
         }
+    }
+
+    private val frankFailure get() = File(directory, "frankfurter-refresh-failed")
+    fun frankFailed() = frankFailure.exists()
+    fun markFrankResult(success: Boolean) {
+        if (success) frankFailure.delete() else frankFailure.createNewFile()
     }
 
     private fun replace(file: File, text: String) {
