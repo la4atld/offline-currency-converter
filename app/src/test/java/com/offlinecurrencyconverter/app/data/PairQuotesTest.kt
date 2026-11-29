@@ -15,10 +15,33 @@ class PairQuotesTest {
 
     @Test fun providerTimeIsUnixSecondsAndPairMustMatch() {
         val quote = PairQuote.parse(body("GBP/EUR"), "GBP/EUR", 999)!!
-        assertEquals("2020-10-14 22:20:51 UTC", quote.displayTime)
+        assertEquals("2020-10-15 05:20:51 GMT+7", PairQuote.localTime(quote.timestamp * 1000, java.time.ZoneId.of("Asia/Bangkok")))
         assertEquals(999L, quote.fetched)
         assertNull(PairQuote.parse(body("EUR/GBP"), "GBP/EUR", 999))
         assertNull(PairQuote.parse("""{"code":429}""", "GBP/EUR", 999))
+    }
+
+    @Test fun keyMigrationSelectionAndClear() {
+        val key = java.util.UUID.randomUUID().toString()
+        val store = PairQuotes(folder.root)
+        assertFalse(store.usesTwelve())
+        store.selectTwelve(true)
+        assertFalse(store.usesTwelve())
+        store.saveKey(key)
+        assertFalse(store.usesTwelve())
+        store.selectTwelve(true)
+        assertTrue(PairQuotes(folder.root).usesTwelve())
+        store.saveKey("")
+        assertFalse(store.usesTwelve())
+        val old = folder.newFolder()
+        java.io.File(old, "twelve-data-key").writeText(key)
+        assertTrue(PairQuotes(old).usesTwelve())
+    }
+
+    @Test fun onlyCompleteDailyClosesForRequestedPair() {
+        val body = """{"meta":{"symbol":"USD/EUR"},"values":[{"datetime":"2025-01-03","close":"2"},{"datetime":"2025-01-02","close":"1"}]}"""
+        assertEquals(listOf("2025-01-02" to 1.0, "2025-01-03" to 2.0), PairQuotes.parseHistory(body, "USD/EUR"))
+        assertTrue(runCatching { PairQuotes.parseHistory(body, "EUR/USD") }.isFailure)
     }
 
     @Test fun pairSwitchExpiryAndRestart() = runBlocking {
