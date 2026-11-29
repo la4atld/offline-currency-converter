@@ -80,6 +80,9 @@ jobs:
           name: android-test-reports
           path: app/build/reports/androidTests/
   signed-upgrade:
+    # GitHub only exposes draft releases to identities with push access.
+    permissions:
+      contents: write
     if: github.event_name == 'workflow_dispatch' || github.event.head_commit.message == 'Verify signed update from previous release'
     runs-on: ubuntu-latest
     steps:
@@ -93,7 +96,7 @@ jobs:
           mkdir -p /tmp/upgrade/{before,after}
           gh release download v0.8.3-cursorfix.2 -p '*.apk' -D /tmp/upgrade/before
           asset=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[] | select(.name == "Offline Currency Converter 0.8.4") | .assets[] | select(.name == "currency-converter-0.8.4.apk") | .id')
-          test -n "$asset"
+          test -n "$asset" || { echo "Draft APK was not visible to the workflow"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/releases/assets/$asset" -H 'Accept: application/octet-stream' > /tmp/upgrade/after/update.apk
           echo 'b5244017cc47ac6b365f77f632124a63ae6c04a53cef9073c88a0b922dc48eb0  /tmp/upgrade/after/update.apk' | sha256sum -c
           echo "5e2643cf0eff85d05e72a1ea15159758dc3b3ed2e53c54021bacef6dc1e0f3af  $(ls /tmp/upgrade/before/*.apk)" | sha256sum -c
