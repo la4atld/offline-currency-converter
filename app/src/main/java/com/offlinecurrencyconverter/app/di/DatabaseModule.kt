@@ -27,7 +27,7 @@ object DatabaseModule {
             "offline_currency_converter_db"
         )
             .addMigrations(CurrencyDatabase.MIGRATION_4_5)
-            .addMigrations(CurrencyDatabase.MIGRATION_5_6)
+            .addMigrations(CurrencyDatabase.MIGRATION_5_6, CurrencyDatabase.MIGRATION_6_7)
             .fallbackToDestructiveMigration(false)
             .build()
     }
