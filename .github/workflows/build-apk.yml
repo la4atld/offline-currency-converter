@@ -22,13 +22,13 @@ jobs:
            
            
                defaultConfig {
-          -        applicationId = "com.offlinecurrencyconverter.app"
-          +        applicationId = "com.offlinecurrencyconverter.app.la4atld"
+                   applicationId = "com.offlinecurrencyconverter.app"
                    minSdk = 26
                    targetSdk = 37
-                   versionCode = 12
+          -        versionCode = 12
+          +        versionCode = 13
           -        versionName = "0.8.3"
-          +        versionName = "0.8.3-cursorfix.1"
+          +        versionName = "0.8.3-cursorfix.2"
            
                    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
                    vectorDrawables {
@@ -95,19 +95,6 @@ jobs:
           +        assertInput("5", 1)
           +    }
           +}
-          diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-          index 69fc9ab..d3fb934 100644
-          --- a/app/src/main/AndroidManifest.xml
-          +++ b/app/src/main/AndroidManifest.xml
-          @@ -11,7 +11,7 @@
-                   android:dataExtractionRules="@xml/data_extraction_rules"
-                   android:fullBackupContent="@xml/backup_rules"
-                   android:icon="@mipmap/ic_launcher"
-          -        android:label="@string/app_name"
-          +        android:label="@string/custom_app_name"
-                   android:roundIcon="@mipmap/ic_launcher_round"
-                   android:supportsRtl="true"
-                   android:theme="@style/Theme.OfflineCurrencyConverter">
           diff --git a/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/ConversionCard.kt b/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/ConversionCard.kt
           index 8496d77..6497f3a 100644
           --- a/app/src/main/java/com/offlinecurrencyconverter/app/ui/components/ConversionCard.kt
@@ -228,17 +215,6 @@ jobs:
                    _amount.value = formatted
                    val parsed = NumberFormatter.parseInput(formatted, locale)
                    if (formatted.isEmpty() || parsed == null) {
-          diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-          index d1b9678..5a555ce 100644
-          --- a/app/src/main/res/values/strings.xml
-          +++ b/app/src/main/res/values/strings.xml
-          @@ -1,5 +1,6 @@
-           <?xml version="1.0" encoding="utf-8"?>
-           <resources>
-          +    <string name="custom_app_name">Currency Converter (Fixed)</string>
-               <!-- App -->
-               <string name="app_name">Offline Currency Converter</string>
-           
           diff --git a/app/src/test/java/com/offlinecurrencyconverter/app/ui/components/InputCursorTest.kt b/app/src/test/java/com/offlinecurrencyconverter/app/ui/components/InputCursorTest.kt
           new file mode 100644
           index 0000000..694953c
