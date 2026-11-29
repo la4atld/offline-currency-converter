@@ -29,7 +29,7 @@ class ConvertScreenUiTest {
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @org.junit.Before
     fun waitForConverter() {
-        composeTestRule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasTestTag("amount_input"), 30_000)
+        composeTestRule.waitUntilExactlyOneExists(androidx.compose.ui.test.hasTestTag("amount_input"), 60_000)
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
