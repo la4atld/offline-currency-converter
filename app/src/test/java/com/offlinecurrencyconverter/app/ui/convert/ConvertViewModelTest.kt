@@ -1,5 +1,7 @@
 package com.offlinecurrencyconverter.app.ui.convert
 
+import com.offlinecurrencyconverter.app.data.PairQuote
+import com.offlinecurrencyconverter.app.data.SelectedQuote
 import com.offlinecurrencyconverter.app.TestFixtures
 import com.offlinecurrencyconverter.app.data.CurrencyInitializer
 import com.offlinecurrencyconverter.app.data.PreferencesManager
@@ -183,6 +185,27 @@ class ConvertViewModelTest {
         val state = viewModel.uiState.value
         assertEquals(TestFixtures.EUR, state.sourceCurrency)
         assertEquals(TestFixtures.USD, state.targetCurrency)
+    }
+
+    @Test
+    fun `late response after reversal cannot replace current quote or amount`() = runTest {
+        coEvery { convertCurrencyUseCase(any(), any(), any()) } returns Result.success(
+            TestFixtures.createConversionResult()
+        )
+        viewModel.onSourceCurrencyChange(TestFixtures.USD)
+        viewModel.onTargetCurrencyChange(TestFixtures.EUR)
+        viewModel.onAmountChange("10")
+        testDispatcher.scheduler.advanceUntilIdle()
+        viewModel.swapCurrencies()
+        val current = SelectedQuote(PairQuote("EUR/USD", 1.25, 1602714051, 1000), true)
+        viewModel.acceptQuote("EUR/USD", current)
+        viewModel.acceptQuote("USD/EUR", SelectedQuote(PairQuote("USD/EUR", 0.8, 1602714051, 999), false))
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(current, viewModel.uiState.value.quote)
+        assertEquals(12.5, viewModel.uiState.value.conversionResult!!.targetAmount, 0.0)
+        viewModel.onAmountChange("20")
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(25.0, viewModel.uiState.value.conversionResult!!.targetAmount, 0.0)
     }
 
     @Test
