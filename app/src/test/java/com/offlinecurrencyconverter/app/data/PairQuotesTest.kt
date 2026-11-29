@@ -44,6 +44,33 @@ class PairQuotesTest {
         assertTrue(runCatching { PairQuotes.parseHistory(body, "EUR/USD") }.isFailure)
     }
 
+    @Test fun manualReadsNeverFetchAndAutomaticSyncUsesChosenInterval() = runBlocking {
+        var time = 1_000L
+        var requests = 0
+        var offline = false
+        val store = PairQuotes(folder.root, { time }) { symbol, _ ->
+            requests++
+            if (offline) throw IOException()
+            body(symbol)
+        }
+        store.saveKey(java.util.UUID.randomUUID().toString())
+        assertNull(store.resolve("GBP/JPY", false))
+        assertEquals(0, requests)
+        val interval = 6L * 3_600_000
+        store.resolve("GBP/JPY", true, interval, force = true)
+        time += 600_000
+        assertTrue(store.resolve("GBP/JPY", true, interval)!!.cached)
+        assertEquals(1, requests)
+        time += interval
+        store.resolve("GBP/JPY", true, interval)
+        assertEquals(2, requests)
+        offline = true
+        assertTrue(store.resolve("GBP/JPY", true, interval, force = true)!!.failed)
+        val persisted = PairQuotes(folder.root).resolve("GBP/JPY", false)!!
+        assertTrue(persisted.failed)
+        assertEquals(1.25, persisted.quote.rate, 0.0)
+    }
+
     @Test fun pairSwitchExpiryAndRestart() = runBlocking {
         var clock = 1234000L
         val calls = mutableListOf<String>()
