@@ -35,6 +35,7 @@ class SyncWorker @AssistedInject constructor(
                 return if (quote == null || quote.failed) Result.retry() else Result.success()
             }
             val result = syncExchangeRatesUseCase(syncIntervalMillis)
+            quotes.markFrankResult(result.isSuccess)
             result.fold(
                 onSuccess = {
                     CurrencyWidgetProvider.updateAllWidgets(applicationContext)
