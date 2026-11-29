@@ -51,6 +51,7 @@ data class ConvertUiState(
     val selectedDateRange: Int = 30,
     val multiCurrencyConversions: List<MultiCurrencyResult> = emptyList(),
     val multiCurrencyView: Boolean = false,
+    val frankRefreshFailed: Boolean = false,
     val quote: com.offlinecurrencyconverter.app.data.SelectedQuote? = null,
     val historicalRatesChart: Boolean = true
 )
@@ -284,12 +285,12 @@ class ConvertViewModel @Inject constructor(
                 onSuccess = {
                     val lastSync = exchangeRateRepository.getLastUpdateTime()
                     _uiState.value = _uiState.value.copy(
-                        isRefreshing = false,
+                        isRefreshing = false, frankRefreshFailed = false,
                         lastSyncTime = lastSync
                     )
                 },
                 onFailure = {
-                    _uiState.value = _uiState.value.copy(isRefreshing = false)
+                    _uiState.value = _uiState.value.copy(isRefreshing = false, frankRefreshFailed = true)
                 }
             )
         }
@@ -408,16 +409,32 @@ class ConvertViewModel @Inject constructor(
         NumberFormatter.parseInput(_amount.value, Locale.getDefault())?.let { performConversion(it, source, target) }
     }
 
+    val syncHours get() = preferencesManager.syncInterval
+    suspend fun storedRate(source: String, target: String) = exchangeRateRepository.getRate(source, target)
+    private var twelveMode = false
+
+    private var quoteStore: com.offlinecurrencyconverter.app.data.PairQuotes? = null
+    fun useProvider(twelve: Boolean, store: com.offlinecurrencyconverter.app.data.PairQuotes) {
+        quoteStore = store
+        if (twelveMode == twelve) return
+        twelveMode = twelve
+        recomputeMultiCurrency()
+        _uiState.value = _uiState.value.copy(quote = null, conversionResult = null, error = null)
+    }
+
     private fun performConversion(amount: Double, source: Currency, target: Currency) {
         viewModelScope.launch {
             val quote = _uiState.value.quote?.quote?.takeIf { it.symbol == "${source.code}/${target.code}" }
-            val result = if (quote == null) convertCurrencyUseCase(amount, source, target) else runCatching {
+            val twelve = twelveMode
+            val result = if (twelve && quote == null && source.code != target.code) {
+                Result.failure(IllegalStateException("No saved Twelve Data quote. Use Sync now."))
+            } else if (quote == null) convertCurrencyUseCase(amount, source, target) else runCatching {
                 val converted = amount * quote.rate
                 require(amount >= 0 && converted.isFinite()) { "Conversion result is out of range" }
                 ConversionResult(amount, source, converted, target, quote.rate)
             }
             val current = _uiState.value
-            if (current.sourceCurrency != source || current.targetCurrency != target ||
+            if (twelveMode != twelve || current.sourceCurrency != source || current.targetCurrency != target ||
                 NumberFormatter.parseInput(_amount.value, Locale.getDefault()) != amount ||
                 current.quote?.quote?.takeIf { it.symbol == "${source.code}/${target.code}" } != quote) return@launch
             result.fold(
@@ -442,7 +459,19 @@ class ConvertViewModel @Inject constructor(
 
     private fun performMultiCurrencyConversion(amount: Double?, source: Currency) {
         viewModelScope.launch {
+            val mode = twelveMode
+            if (mode) {
+                val results = currencies.value.filter { it.isFavorite && it.code != source.code }.mapNotNull {
+                    val rate = quoteStore?.resolve("${source.code}/${it.code}", false)?.quote?.rate ?: return@mapNotNull null
+                    MultiCurrencyResult(it, rate, amount?.times(rate))
+                }
+                if (twelveMode && _uiState.value.sourceCurrency == source) {
+                    _uiState.value = _uiState.value.copy(multiCurrencyConversions = results)
+                }
+                return@launch
+            }
             val allRates = exchangeRateRepository.getAllRatesForCurrency(source.code)
+            if (twelveMode || _uiState.value.sourceCurrency != source) return@launch
             if (allRates.isEmpty()) {
                 _uiState.value = _uiState.value.copy(multiCurrencyConversions = emptyList())
                 return@launch

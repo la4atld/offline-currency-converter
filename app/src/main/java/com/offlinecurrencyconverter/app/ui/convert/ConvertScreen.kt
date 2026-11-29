@@ -66,21 +66,54 @@ fun ConvertScreen(
     val source = uiState.sourceCurrency?.code
     val target = uiState.targetCurrency?.code
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    var refreshRequest by remember { mutableStateOf(0) }
-    LaunchedEffect(source, target, refreshRequest, lifecycle) {
-        if (source == null || target == null || source == target) return@LaunchedEffect
-        val symbol = "$source/$target"
+    val twelve = remember(directory) { quotes.usesTwelve() }
+    val hours by viewModel.syncHours.collectAsState(initial = -1L)
+    val pair = "$source/$target"
+    var request by remember(pair) { mutableStateOf(0) }
+    var handled by remember(pair) { mutableStateOf(0) }
+    var selected by remember(pair, twelve) { mutableStateOf<com.offlinecurrencyconverter.app.data.SelectedQuote?>(null) }
+    var daily by remember(pair, twelve) { mutableStateOf(com.offlinecurrencyconverter.app.data.PairQuotes.History(emptyList())) }
+    var busy by remember(pair) { mutableStateOf(false) }
+    var frank by remember(pair) { mutableStateOf<com.offlinecurrencyconverter.app.domain.model.ExchangeRate?>(null) }
+    LaunchedEffect(source, target, twelve, uiState.lastSyncTime, uiState.isRefreshing) {
+        if (!twelve && source != null && target != null) frank = viewModel.storedRate(source, target)
+    }
+    LaunchedEffect(pair, request, hours, lifecycle, uiState.historicalRatesChart) {
+        viewModel.useProvider(twelve, quotes)
+        if (source == null || target == null || hours < 0) return@LaunchedEffect
+        if (!twelve || source == target) {
+            viewModel.acceptQuote(pair, null)
+            return@LaunchedEffect
+        }
+        val interval = hours * 3_600_000
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
-            viewModel.acceptQuote(symbol, quotes.resolve(symbol, false))
-            while (true) {
-                val selected = quotes.resolve(symbol, true)
-                viewModel.acceptQuote(symbol, selected)
-                val age = selected?.quote?.let { System.currentTimeMillis() - it.fetched }
-                val delayMs = if (age != null && age in 0L until 300_000L) 300_000L - age else 300_000L
-                kotlinx.coroutines.delay(delayMs)
-            }
+            selected = quotes.resolve(pair, false)
+            viewModel.acceptQuote(pair, selected)
+            if (uiState.historicalRatesChart) daily = quotes.history(pair, false, interval)
+            do {
+                val force = handled != request
+                handled = request
+                if (force || hours > 0) {
+                    busy = true
+                    try {
+                        selected = quotes.resolve(pair, true, interval, force)
+                        viewModel.acceptQuote(pair, selected)
+                        if (uiState.historicalRatesChart) daily = quotes.history(pair, true, interval, force)
+                    } finally { busy = false }
+                }
+                if (hours > 0) {
+                    val age = selected?.quote?.let { System.currentTimeMillis() - it.fetched } ?: interval
+                    kotlinx.coroutines.delay(if (age in 0L until interval) interval - age else interval)
+                }
+            } while (hours > 0)
         }
     }
+    val sync: () -> Unit = { if (twelve) request++ else viewModel.refresh() }
+    val provider = if (twelve) "Twelve Data" else "Frankfurter"
+    val fetched = if (twelve) selected?.quote?.fetched else frank?.lastUpdated
+    val quoted = if (twelve) selected?.quote?.displayTime else frank?.rateDate
+    val chart = if (twelve) daily.points.takeLast(uiState.selectedDateRange)
+        else uiState.filteredHistoricalRates.filter { it.baseCurrency == source && it.targetCurrency == target }.map { it.date to it.rate }
     val amount by viewModel.amount.collectAsState()
     val currencies by viewModel.currencies.collectAsState()
     val recentConversions by viewModel.recentConversions.collectAsState()
@@ -127,8 +160,8 @@ fun ConvertScreen(
         }
     } else {
         val pullRefreshState = rememberPullRefreshState(
-            refreshing = uiState.isRefreshing,
-            onRefresh = { refreshRequest++; viewModel.refresh() }
+            refreshing = uiState.isRefreshing || busy,
+            onRefresh = sync
         )
         Box(
             modifier = Modifier
@@ -176,19 +209,15 @@ fun ConvertScreen(
                         onSwap = viewModel::swapCurrencies,
                         conversionResult = uiState.conversionResult,
                         error = uiState.error,
-                        lastSyncTime = uiState.lastSyncTime,
+                        lastSyncTime = fetched,
+                        refreshFailed = if (twelve) selected?.failed == true else uiState.frankRefreshFailed,
+                        details = "$provider · $pair\nQuote: ${quoted ?: "Unavailable"}\nFetched: ${fetched?.let { com.offlinecurrencyconverter.app.data.PairQuote.localTime(it) } ?: "Never"}",
                         multiCurrencyConversions = uiState.multiCurrencyConversions
                     )
                 }
 
-                item {
-                    val selected = uiState.quote?.takeIf { it.quote.symbol == "$source/$target" }
-                    if (selected != null) {
-                        val status = if (selected.cached) " (cached)" else ""
-                        Text("Twelve Data$status · ${selected.quote.displayTime}")
-                    } else if (uiState.conversionResult != null && source != target) {
-                        Text("Frankfurter (offline rates)")
-                    }
+                if (source != null && target != null && source != target && fetched == null) {
+                    item { TextButton(onClick = sync) { Text("No saved rate · Sync now") } }
                 }
 
                 if (uiState.historicalRatesChart) {
@@ -216,6 +245,8 @@ fun ConvertScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
+                                Text(if (twelve) "Twelve Data · Daily closes" else "Frankfurter · Daily reference rates")
+                                if (twelve && daily.failed && chart.isNotEmpty()) Text("Refresh failed · showing saved history")
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -237,13 +268,13 @@ fun ConvertScreen(
                                 }
                                 Spacer(modifier = Modifier.height(8.dp))
                                 when {
-                                    uiState.filteredHistoricalRates.size >= 2 -> {
+                                    chart.size >= 2 -> {
                                         RateChart(
-                                            dataPoints = uiState.filteredHistoricalRates.map { it.date to it.rate }
+                                            dataPoints = chart
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         RateChartSummary(
-                                            dataPoints = uiState.filteredHistoricalRates.map { it.date to it.rate }
+                                            dataPoints = chart
                                         )
                                     }
                                     else -> {
@@ -277,7 +308,7 @@ fun ConvertScreen(
             }
 
             PullRefreshIndicator(
-                refreshing = uiState.isRefreshing,
+                refreshing = uiState.isRefreshing || busy,
                 state = pullRefreshState,
                 modifier = Modifier.align(Alignment.TopCenter)
             )
