@@ -20,7 +20,7 @@ import com.offlinecurrencyconverter.app.data.local.entity.RecentConversionEntity
         RecentConversionEntity::class,
         HistoricalRateEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class CurrencyDatabase : RoomDatabase() {
@@ -30,6 +30,11 @@ abstract class CurrencyDatabase : RoomDatabase() {
     abstract fun historicalRateDao(): HistoricalRateDao
 
     companion object {
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE exchange_rates ADD COLUMN rateDate TEXT")
+            }
+        }
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE currencies ADD COLUMN isFavorite INTEGER NOT NULL DEFAULT 0")
