@@ -43,7 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -58,7 +57,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
-import android.widget.Toast
 import com.offlinecurrencyconverter.app.R
 import com.offlinecurrencyconverter.app.domain.model.ConversionResult
 import com.offlinecurrencyconverter.app.domain.model.Currency
@@ -351,7 +349,6 @@ private fun ConversionSuccess(conversionResult: ConversionResult) {
             overflow = TextOverflow.Ellipsis
         )
         val clipboard = LocalClipboardManager.current
-        val context = LocalContext.current
         val formatted = NumberFormatter.formatAmount(conversionResult.targetAmount, 2)
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             val value = "${conversionResult.targetCurrency.symbol}$formatted"
@@ -365,7 +362,6 @@ private fun ConversionSuccess(conversionResult: ConversionResult) {
                     .clickable(onClickLabel = stringResource(R.string.copy_amount)) {
                         val separator = java.text.DecimalFormatSymbols.getInstance().groupingSeparator
                         clipboard.setText(AnnotatedString(formatted.replace(separator.toString(), "")))
-                        Toast.makeText(context, R.string.amount_copied, Toast.LENGTH_SHORT).show()
                     },
                 style = style,
                 color = MaterialTheme.colorScheme.primary,
