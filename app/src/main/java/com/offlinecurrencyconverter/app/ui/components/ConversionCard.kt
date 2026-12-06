@@ -19,7 +19,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,7 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -57,8 +55,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
-import android.widget.Toast
 import com.offlinecurrencyconverter.app.R
 import com.offlinecurrencyconverter.app.domain.model.ConversionResult
 import com.offlinecurrencyconverter.app.domain.model.Currency
@@ -351,37 +349,28 @@ private fun ConversionSuccess(conversionResult: ConversionResult) {
             overflow = TextOverflow.Ellipsis
         )
         val clipboard = LocalClipboardManager.current
-        val context = LocalContext.current
         val formatted = NumberFormatter.formatAmount(conversionResult.targetAmount, 2)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Spacer(Modifier.width(48.dp))
-            Row(
-                modifier = Modifier.weight(1f, fill = false)
-                    .testTag("copy_result_button")
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val value = "${conversionResult.targetCurrency.symbol}$formatted"
+            val style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold)
+            val minimum = 18.sp
+            val minimumWidth = androidx.compose.ui.text.rememberTextMeasurer()
+                .measure(value, style = style.copy(fontSize = minimum), softWrap = false).size.width
+            Text(
+                text = value,
+                modifier = Modifier.testTag("result_amount")
                     .clickable(onClickLabel = stringResource(R.string.copy_amount)) {
                         val separator = java.text.DecimalFormatSymbols.getInstance().groupingSeparator
                         clipboard.setText(AnnotatedString(formatted.replace(separator.toString(), "")))
-                        Toast.makeText(context, R.string.amount_copied, Toast.LENGTH_SHORT).show()
                     },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${conversionResult.targetCurrency.symbol}$formatted",
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                }
-            }
+                style = style,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+                autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                    minFontSize = minimum, maxFontSize = style.fontSize
+                ),
+                maxLines = if (minimumWidth <= constraints.maxWidth) 1 else Int.MAX_VALUE
+            )
         }
         Text(
             text = "1 ${conversionResult.sourceCurrency.code} = ${

@@ -166,11 +166,28 @@ class ManualRefreshUiTest {
         val value = compose.onNodeWithText("JPY$formatted", useUnmergedTree = true)
         val center = compose.onNodeWithText("Result", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
         Assert.assertEquals(center, value.fetchSemanticsNode().boundsInRoot.center.x, 1f)
-        compose.onNodeWithTag("copy_result_button").performClick()
+        compose.onNodeWithTag("result_amount").performClick()
         compose.runOnIdle {
             val context = ApplicationProvider.getApplicationContext<Context>()
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
             Assert.assertEquals(formatted, clipboard.primaryClip?.getItemAt(0)?.text.toString())
+        }
+    }
+
+    @Test fun longYenResultDisplaysEveryDigit() {
+        openConverter()
+        compose.runOnIdle { converter.onAmountChange("5500") }
+        val number = com.offlinecurrencyconverter.app.ui.components.NumberFormatter.formatAmount(1_100_000.0)
+        val matcher = hasText("JPY$number")
+        compose.waitUntilExactlyOneExists(matcher, 15_000)
+        compose.onNode(matcher).performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+        ) { getLayout ->
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            Assert.assertTrue(getLayout(layouts))
+            val layout = layouts.single()
+            Assert.assertFalse(layout.hasVisualOverflow)
+            Assert.assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
         }
     }
 
@@ -190,7 +207,7 @@ class ManualRefreshUiTest {
             waitFor("Last synced: Just now")
             compose.runOnIdle { converter.onTargetCurrencyChange(Currency("EUR", "EUR", "EUR")) }
             compose.waitUntil(15_000) { "GBP/EUR" in calls }
-            compose.onNodeWithTag("copy_result_button").assertExists()
+            compose.onNodeWithTag("result_amount").assertExists()
             compose.onNodeWithText("No saved rate · Sync now").assertDoesNotExist()
         } finally {
             release.countDown()
