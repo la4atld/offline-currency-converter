@@ -166,7 +166,7 @@ class ManualRefreshUiTest {
         val value = compose.onNodeWithText("JPY$formatted", useUnmergedTree = true)
         val center = compose.onNodeWithText("Result", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
         Assert.assertEquals(center, value.fetchSemanticsNode().boundsInRoot.center.x, 1f)
-        compose.onNodeWithTag("copy_result_button").performClick()
+        compose.onNodeWithTag("result_amount").performClick()
         compose.runOnIdle {
             val context = ApplicationProvider.getApplicationContext<Context>()
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
@@ -190,7 +190,7 @@ class ManualRefreshUiTest {
             waitFor("Last synced: Just now")
             compose.runOnIdle { converter.onTargetCurrencyChange(Currency("EUR", "EUR", "EUR")) }
             compose.waitUntil(15_000) { "GBP/EUR" in calls }
-            compose.onNodeWithTag("copy_result_button").assertExists()
+            compose.onNodeWithTag("result_amount").assertExists()
             compose.onNodeWithText("No saved rate · Sync now").assertDoesNotExist()
         } finally {
             release.countDown()
