@@ -160,6 +160,20 @@ class ManualRefreshUiTest {
         coVerify(exactly = 0) { api.getRates(any(), any()) }
     }
 
+    @Test fun resultIsCenteredAndCopiesOnlyTheAmount() {
+        openConverter()
+        val formatted = com.offlinecurrencyconverter.app.ui.components.NumberFormatter.formatAmount(200.0)
+        val value = compose.onNodeWithText("JPY$formatted", useUnmergedTree = true)
+        val center = compose.onNodeWithText("Result", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center.x
+        Assert.assertEquals(center, value.fetchSemanticsNode().boundsInRoot.center.x, 1f)
+        compose.onNodeWithTag("copy_result_button").performClick()
+        compose.runOnIdle {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            Assert.assertEquals(formatted, clipboard.primaryClip?.getItemAt(0)?.text.toString())
+        }
+    }
+
     @Test fun switchingWithAnAmountFetchesMissingPairQuietly() {
         val release = java.util.concurrent.CountDownLatch(1)
         val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
