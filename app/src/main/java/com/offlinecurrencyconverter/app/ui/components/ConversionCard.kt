@@ -350,43 +350,37 @@ private fun ConversionSuccess(conversionResult: ConversionResult) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        val clipboard = LocalClipboardManager.current
+        val context = LocalContext.current
+        val formatted = NumberFormatter.formatAmount(conversionResult.targetAmount, 2)
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = "${conversionResult.targetCurrency.symbol}${
-                    NumberFormatter.formatAmount(conversionResult.targetAmount, 2)
-                }",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            val clipboardManager = LocalClipboardManager.current
-            val context = LocalContext.current
-            IconButton(
-                onClick = {
-                    val copyText = "${conversionResult.sourceCurrency.symbol}${
-                        NumberFormatter.formatAmount(conversionResult.sourceAmount, 2)
-                    } ${conversionResult.sourceCurrency.code} = ${conversionResult.targetCurrency.symbol}${
-                        NumberFormatter.formatAmount(conversionResult.targetAmount, 2)
-                    } ${conversionResult.targetCurrency.code} (1 ${conversionResult.sourceCurrency.code} = ${
-                        NumberFormatter.formatRate(conversionResult.rate)
-                    } ${conversionResult.targetCurrency.code})"
-                    clipboardManager.setText(AnnotatedString(copyText))
-                    Toast.makeText(context, R.string.result_copied, Toast.LENGTH_SHORT).show()
-                },
-                modifier = Modifier.testTag("copy_result_button")
+            Spacer(Modifier.width(48.dp))
+            Row(
+                modifier = Modifier.weight(1f, fill = false)
+                    .testTag("copy_result_button")
+                    .clickable(onClickLabel = stringResource(R.string.copy_amount)) {
+                        val separator = java.text.DecimalFormatSymbols.getInstance().groupingSeparator
+                        clipboard.setText(AnnotatedString(formatted.replace(separator.toString(), "")))
+                        Toast.makeText(context, R.string.amount_copied, Toast.LENGTH_SHORT).show()
+                    },
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Default.ContentCopy,
-                    contentDescription = stringResource(R.string.copy_result),
-                    modifier = Modifier.size(18.dp)
+                Text(
+                    text = "${conversionResult.targetCurrency.symbol}$formatted",
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
             }
         }
         Text(

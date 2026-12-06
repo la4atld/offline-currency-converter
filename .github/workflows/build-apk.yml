@@ -1,7 +1,7 @@
 name: Build and test APK
 on:
   push:
-    branches: [main, twelve-data, provider-settings, fix/manual-rate-refresh]
+    branches: [main, twelve-data, provider-settings, fix/manual-rate-refresh, feature/result-and-lookup]
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,7 +40,7 @@ jobs:
         run: |
           tool="$ANDROID_HOME/build-tools/37.0.0"
           "$tool/aapt" dump badging app/build/outputs/apk/release/*.apk > /tmp/manifest.txt
-          grep -F "package: name='com.offlinecurrencyconverter.app' versionCode='16' versionName='0.8.6'" /tmp/manifest.txt
+          grep -F "package: name='com.offlinecurrencyconverter.app' versionCode='17' versionName='0.8.7'" /tmp/manifest.txt
           grep -Fx "application-label:'Offline Currency Converter'" /tmp/manifest.txt
           cp "$tool/lib/apksigner.jar" /tmp/apksigner.jar
       - uses: actions/upload-artifact@v4

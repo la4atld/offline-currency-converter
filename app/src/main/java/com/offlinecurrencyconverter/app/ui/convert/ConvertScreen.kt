@@ -85,13 +85,38 @@ fun ConvertScreen(
             }
         }
     }
+    val amount by viewModel.amount.collectAsState()
+    val needsQuote = twelve && source != null && target != null && source != target && amount.any { it.isDigit() }
+    var quoteFailed by remember(pair, twelve) { mutableStateOf(false) }
+    // Manual Only still permits a lookup requested by entering an amount or changing its pair.
+    LaunchedEffect(pair, needsQuote, hours) {
+        if (needsQuote && hours == 0L && quotes.resolve(pair, false) == null) {
+            quoteFailed = false
+            quoteFailed = viewModel.refreshRate(quotes, pair).isFailure
+        }
+    }
+    val currentResult = uiState.conversionResult
+    val quietLookup = needsQuote && !quoteFailed && (rate == null ||
+        currentResult?.sourceCurrency?.code != source || currentResult?.targetCurrency?.code != target)
+    var previousRate by remember(twelve) { mutableStateOf<DisplayedRate?>(null) }
+    var previousPair by remember(twelve) { mutableStateOf(pair) }
+    var previousResult by remember(twelve) {
+        mutableStateOf<com.offlinecurrencyconverter.app.domain.model.ConversionResult?>(null)
+    }
+    androidx.compose.runtime.SideEffect {
+        if (!quietLookup) {
+            previousResult = currentResult
+            previousRate = rate
+            previousPair = pair
+        }
+    }
     val interval = hours * 3_600_000
     LaunchedEffect(pair, twelve, hours, lifecycle, uiState.historicalRatesChart) {
         if (!twelve || source == null || target == null || source == target || hours < 0) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
             if (uiState.historicalRatesChart) daily = quotes.history(pair, false, interval)
             while (hours > 0) {
-                viewModel.refreshRate(quotes, pair, interval)
+                quoteFailed = viewModel.refreshRate(quotes, pair, interval).isFailure
                 val fetchedAt = quotes.resolve(pair, false)?.quote?.fetched
                 if (uiState.historicalRatesChart) daily = quotes.history(pair, true, interval)
                 val age = fetchedAt?.let { System.currentTimeMillis() - it } ?: interval
@@ -113,10 +138,11 @@ fun ConvertScreen(
     }
     val provider = if (twelve) "Twelve Data" else "Frankfurter"
     val fetched = rate?.fetched
-    val quoted = rate?.quoted
+    val badgeRate = if (quietLookup) previousRate else rate
+    val badgePair = if (quietLookup) previousPair else pair
+    val quoted = badgeRate?.quoted
     val chart = if (twelve) daily.points.takeLast(uiState.selectedDateRange)
         else uiState.filteredHistoricalRates.filter { it.baseCurrency == source && it.targetCurrency == target }.map { it.date to it.rate }
-    val amount by viewModel.amount.collectAsState()
     val currencies by viewModel.currencies.collectAsState()
     val recentConversions by viewModel.recentConversions.collectAsState()
 
@@ -207,16 +233,16 @@ fun ConvertScreen(
                         onSourceCurrencyClick = { showSourceCurrencyPicker = true },
                         onTargetCurrencyClick = { showTargetCurrencyPicker = true },
                         onSwap = viewModel::swapCurrencies,
-                        conversionResult = uiState.conversionResult,
-                        error = uiState.error,
-                        lastSyncTime = fetched,
-                        refreshFailed = rate?.failed == true,
-                        details = "$provider · $pair\nQuote: ${quoted ?: "Unavailable"}\nFetched: ${fetched?.let { com.offlinecurrencyconverter.app.data.PairQuote.localTime(it) } ?: "Never"}",
+                        conversionResult = if (quietLookup) previousResult else currentResult,
+                        error = uiState.error.takeUnless { quietLookup },
+                        lastSyncTime = badgeRate?.fetched,
+                        refreshFailed = badgeRate?.failed == true,
+                        details = "$provider · $badgePair\nQuote: ${quoted ?: "Unavailable"}\nFetched: ${badgeRate?.fetched?.let { com.offlinecurrencyconverter.app.data.PairQuote.localTime(it) } ?: "Never"}",
                         multiCurrencyConversions = uiState.multiCurrencyConversions
                     )
                 }
 
-                if (source != null && target != null && source != target && fetched == null) {
+                if (source != null && target != null && source != target && fetched == null && !quietLookup) {
                     item { TextButton(onClick = sync) { Text("No saved rate · Sync now") } }
                 }
 
