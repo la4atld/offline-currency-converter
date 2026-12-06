@@ -174,6 +174,23 @@ class ManualRefreshUiTest {
         }
     }
 
+    @Test fun longYenResultDisplaysEveryDigit() {
+        openConverter()
+        compose.runOnIdle { converter.onAmountChange("5500") }
+        val number = com.offlinecurrencyconverter.app.ui.components.NumberFormatter.formatAmount(1_100_000.0)
+        val matcher = hasText("JPY$number")
+        compose.waitUntilExactlyOneExists(matcher, 15_000)
+        compose.onNode(matcher).performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult
+        ) { getLayout ->
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            Assert.assertTrue(getLayout(layouts))
+            val layout = layouts.single()
+            Assert.assertFalse(layout.hasVisualOverflow)
+            Assert.assertEquals(layout.layoutInput.text.length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+        }
+    }
+
     @Test fun switchingWithAnAmountFetchesMissingPairQuietly() {
         val release = java.util.concurrent.CountDownLatch(1)
         val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
