@@ -57,6 +57,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import android.widget.Toast
 import com.offlinecurrencyconverter.app.R
@@ -365,19 +366,29 @@ private fun ConversionSuccess(conversionResult: ConversionResult) {
                     .clickable(onClickLabel = stringResource(R.string.copy_amount)) {
                         val separator = java.text.DecimalFormatSymbols.getInstance().groupingSeparator
                         clipboard.setText(AnnotatedString(formatted.replace(separator.toString(), "")))
-                        Toast.makeText(context, R.string.amount_copied, Toast.LENGTH_SHORT).show()
+                        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                            Toast.makeText(context, R.string.amount_copied, Toast.LENGTH_SHORT).show()
+                        }
                     },
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "${conversionResult.targetCurrency.symbol}$formatted",
-                    modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                    val value = "${conversionResult.targetCurrency.symbol}$formatted"
+                    val style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold)
+                    val minimum = 18.sp
+                    val minimumWidth = androidx.compose.ui.text.rememberTextMeasurer()
+                        .measure(value, style = style.copy(fontSize = minimum), softWrap = false).size.width
+                    Text(
+                        text = value,
+                        style = style,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                            minFontSize = minimum, maxFontSize = style.fontSize
+                        ),
+                        maxLines = if (minimumWidth <= constraints.maxWidth) 1 else Int.MAX_VALUE
+                    )
+                }
                 Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
