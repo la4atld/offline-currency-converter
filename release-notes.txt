@@ -1,0 +1,5 @@
+Long results use the full width of the card and resize or wrap so all digits stay visible. Tap the centered result to copy the numeric amount. The separate copy icon and app confirmation popup have been removed.
+
+Android version code 18. Signed upgrade from v0.8.7 tested on Android 15.
+
+APK SHA-256: 4e7007c05ebafb8f20e4cf2508f82ed1989f425e62a3bb32505b804d6d9ae146
