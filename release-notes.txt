@@ -1,0 +1,7 @@
+The result amount is centered, with the copy icon beside it. Tap the amount or icon to copy the converted number.
+
+Entering an amount or switching currencies now looks up a missing Twelve Data quote in the background, including in Manual Only mode. Saved quotes still work offline.
+
+Android version code 17. In-place upgrade verified from v0.8.6 on Android 15.
+
+APK SHA-256: 90e93bbc602fb676631af9a768c95fef4c54654e6b146662c4bdcb9395898790
