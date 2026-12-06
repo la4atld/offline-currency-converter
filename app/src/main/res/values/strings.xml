@@ -84,4 +84,6 @@
     <string name="github_label" translatable="false">GitHub</string>
     <string name="flags_attribution" translatable="false">Flags from Flagpedia.net</string>
 
+    <string name="copy_amount">Copy amount</string>
+    <string name="amount_copied">Amount copied</string>
 </resources>
